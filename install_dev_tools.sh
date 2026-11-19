@@ -10,7 +10,7 @@ else
     echo "docker already installed"
 fi
 
-if ! command -v docker-compose > /dev/null 2>&1; then 
+if ! command -v docker-compose > /dev/null 2>&1 && ! docker compose > /dev/null 2>&1 ; then 
     sudo apt install -y docker-compose
 else 
     echo "docker-compose already installed"
@@ -25,7 +25,7 @@ fi
 
 REQUIRED_PYTHON_VERSION=3.9
 
-if ! command -v pip3 > /dev/null 2>&1 || python3 -m venv --help > /dev/null 2>&1; then
+if ! command -v pip3 > /dev/null 2>&1; then
     sudo apt install -y python3-pip python3-venv
 fi
 
