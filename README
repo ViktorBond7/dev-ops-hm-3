@@ -1,0 +1,93 @@
+# Django Docker App
+
+Simple Django + PostgreSQL + Nginx project running with Docker Compose.
+
+## Stack
+
+- Django 4.2
+- PostgreSQL 15 (Alpine)
+- Nginx 1.27 (Alpine)
+- Docker Compose
+
+## Prerequisites
+
+- Docker
+- Docker Compose
+
+## Quick Start
+
+1. Clone the repository.
+2. Create your environment file from the template:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   On Windows PowerShell:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. Open `.env` and fill in your values.
+
+   Example:
+
+   ```dotenv
+   POSTGRES_DB=goit_db
+   POSTGRES_USER=goit_user
+   POSTGRES_PASSWORD=goit_password
+   POSTGRES_HOST=db
+   POSTGRES_PORT=5432
+   ALLOWED_HOSTS=localhost,127.0.0.1
+   ```
+
+4. Build and start containers:
+
+   ```bash
+   docker compose up --build -d
+   ```
+
+5. Run migrations:
+
+   ```bash
+   docker compose exec django python manage.py migrate
+   ```
+
+6. Open the app:
+   - http://localhost
+
+## Useful Commands
+
+- Stop containers:
+
+  ```bash
+  docker compose down
+  ```
+
+- View logs:
+
+  ```bash
+  docker compose logs -f
+  ```
+
+- Show migrations:
+
+  ```bash
+  docker compose exec django python manage.py showmigrations
+  ```
+
+- Create a superuser:
+
+  ```bash
+  docker compose exec django python manage.py createsuperuser
+  ```
+
+## Notes
+
+- Django container name: `django_web`
+- PostgreSQL container name: `django_db`
+- Nginx container name: `django_nginx`
+- Port `5432` is not published to the host by default. Containers communicate over the internal Docker network.
+- The Django service uses `gunicorn` (production-style) instead of `runserver`.
+- Set `ALLOWED_HOSTS` explicitly in `.env` for your domain(s), for example: `ALLOWED_HOSTS=example.com,www.example.com`.

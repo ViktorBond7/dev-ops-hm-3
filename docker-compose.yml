@@ -3,7 +3,7 @@ services:
     build:
       context: ./app
     container_name: django_web
-    command: python manage.py runserver 0.0.0.0:8000
+    command: gunicorn goit.wsgi:application --bind 0.0.0.0:8000
     volumes:
       - ./app:/app
     env_file:
@@ -25,9 +25,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    ports:
-      - "5432:5432"
-
   nginx:
     image: nginx:1.27-alpine
     container_name: django_nginx
