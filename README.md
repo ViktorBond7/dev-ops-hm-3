@@ -18,6 +18,8 @@
 
 - `modules/s3-backend`
   - `aws_s3_bucket` + versioning + ownership controls
+  - `aws_s3_bucket_public_access_block` (повне блокування публічного доступу)
+  - `aws_s3_bucket_server_side_encryption_configuration` (SSE-S3, `AES256`)
   - `aws_dynamodb_table` для lock
 - `modules/vpc`
   - `aws_vpc`
