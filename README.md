@@ -75,18 +75,10 @@
 
 ## Outputs
 
-Сейчас в корневом [outputs.tf](outputs.tf) объявлены:
-
 - `s3_bucket_name`
 - `dynamodb_table_name`
-- `aws_ecr_repository_name` (см. замечание ниже)
-
-## Известные замечания
-
-1. В [outputs.tf](outputs.tf) используется ссылка `module.ecr_repository.repository_name`, но в [main.tf](main.tf) модуль называется `ecr`, а в модуле [modules/ecr/outputs.tf](modules/ecr/outputs.tf) экспортируется `repository_url`.
-   - Корректнее использовать `module.ecr.repository_url`.
-
-2. Теги `Environment` в [modules/s3-backend/s3.tf](modules/s3-backend/s3.tf) и [modules/s3-backend/dynamodb.tf](modules/s3-backend/dynamodb.tf) стоят как `lesson-4`.
+- `aws_ecr_repository_name`
+- `aws_ecr_repository_url`
 
 ## Структура проекта
 

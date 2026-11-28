@@ -5,10 +5,10 @@ resource "aws_ecr_repository" "my_ecr_repository" {
   image_scanning_configuration {
     scan_on_push = var.scan_on_push
   }
-    tags = {
-        Name        = var.ecr_name
-        Environment = "lesson-5"
-    }
+  tags = {
+    Name        = var.ecr_name
+    Environment = "lesson-5"
+  }
 }
 
 data "aws_caller_identity" "current" {}
