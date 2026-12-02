@@ -18,3 +18,21 @@ output "aws_ecr_repository_name" {
   value       = element(reverse(split("/", module.ecr.repository_url)), 0)
 }
 
+#-------------EKS-----------------
+
+output "eks_cluster_endpoint" {
+  description = "EKS API endpoint for connecting to the cluster"
+  value       = module.eks.eks_cluster_endpoint
+}
+
+output "eks_cluster_name" {
+  description = "Name of the EKS cluster"
+  value       = module.eks.eks_cluster_name
+}
+
+output "eks_node_role_arn" {
+  description = "IAM role ARN for EKS Worker Nodes"
+  value       = module.eks.eks_node_role_arn
+}
+
+

@@ -1,6 +1,7 @@
 resource "aws_ecr_repository" "my_ecr_repository" {
   name                 = var.ecr_name
   image_tag_mutability = "MUTABLE"
+  force_delete = true
 
   image_scanning_configuration {
     scan_on_push = var.scan_on_push
@@ -44,3 +45,5 @@ resource "aws_ecr_repository_policy" "ecr" {
   repository = aws_ecr_repository.my_ecr_repository.name
   policy     = data.aws_iam_policy_document.ecr.json
 }
+
+
