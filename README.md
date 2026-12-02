@@ -5,6 +5,7 @@
 - backend для состояния Terraform (S3 + DynamoDB lock);
 - сеть (VPC, public/private subnets, IGW, NAT, route tables);
 - ECR репозиторий для Docker-образов.
+- EKS кластер + node group для запуска застосунку.
 
 ## Что создается
 
@@ -13,11 +14,14 @@
 - `module.s3_backend` — S3 бакет для tfstate и DynamoDB таблица для блокировок.
 - `module.vpc` — VPC и сетевые ресурсы.
 - `module.ecr` — ECR репозиторий + policy для push/pull в текущем AWS аккаунте.
+- `module.eks` — EKS кластер, IAM роли и managed node group.
 
 ### Модули
 
 - `modules/s3-backend`
   - `aws_s3_bucket` + versioning + ownership controls
+  - `aws_s3_bucket_public_access_block` (повне блокування публічного доступу)
+  - `aws_s3_bucket_server_side_encryption_configuration` (SSE-S3, `AES256`)
   - `aws_dynamodb_table` для lock
 - `modules/vpc`
   - `aws_vpc`
@@ -28,6 +32,10 @@
 - `modules/ecr`
   - `aws_ecr_repository`
   - `aws_ecr_repository_policy`
+- `modules/eks`
+  - `aws_eks_cluster`
+  - `aws_eks_node_group`
+  - IAM роли и policy attachments для control plane и worker nodes
 
 ## Требования
 
@@ -44,6 +52,22 @@
 - Public subnets: `10.0.1.0/24`, `10.0.2.0/24`, `10.0.3.0/24`
 - Private subnets: `10.0.4.0/24`, `10.0.5.0/24`, `10.0.6.0/24`
 - ECR: `lesson-5-ecr`
+- EKS cluster: `eks-cluster-demo`
+- Node instance type: `t3.micro`
+
+## Helm chart (Django)
+
+У репозиторії є чарт [charts/django-app](charts/django-app):
+
+- `Deployment` (image з ECR + `envFrom` із `ConfigMap`)
+- `Service` типу `LoadBalancer`
+- `HPA` (min `2`, max `6`, CPU `70%`)
+- `ConfigMap` для змінних середовища
+
+Базові команди:
+
+1. `helm lint ./charts/django-app`
+2. `helm upgrade --install django-app ./charts/django-app`
 
 ## Важный момент по backend
 
@@ -75,18 +99,22 @@
 
 ## Outputs
 
-Сейчас в корневом [outputs.tf](outputs.tf) объявлены:
-
 - `s3_bucket_name`
 - `dynamodb_table_name`
-- `aws_ecr_repository_name` (см. замечание ниже)
+- `aws_ecr_repository_name`
+- `aws_ecr_repository_url`
+- `eks_cluster_endpoint`
+- `eks_cluster_name`
+- `eks_node_role_arn`
 
-## Известные замечания
+## Важливо про Free Tier
 
-1. В [outputs.tf](outputs.tf) используется ссылка `module.ecr_repository.repository_name`, но в [main.tf](main.tf) модуль называется `ecr`, а в модуле [modules/ecr/outputs.tf](modules/ecr/outputs.tf) экспортируется `repository_url`.
-   - Корректнее использовать `module.ecr.repository_url`.
+Це рішення **не є Free Tier friendly**:
 
-2. Теги `Environment` в [modules/s3-backend/s3.tf](modules/s3-backend/s3.tf) и [modules/s3-backend/dynamodb.tf](modules/s3-backend/dynamodb.tf) стоят как `lesson-4`.
+- EKS control plane оплачується погодинно (навіть без навантаження).
+- NAT Gateway також оплачується погодинно + за трафік.
+- На малих інстансах Free Tier (`t2.micro`/`t3.micro`) після запуску системних pod-ів кластера (`kube-system`) ресурсів зазвичай не вистачає, щоб стабільно розмістити `2` репліки Django (як у цьому chart).
+- Worker nodes (`t3.micro`) формально можуть входити у free tier лише за окремих умов акаунта, але в сумі з EKS/NAT цей стенд не буде безкоштовним.
 
 ## Структура проекта
 
@@ -96,6 +124,8 @@
 - [modules/s3-backend](modules/s3-backend) — backend ресурсы
 - [modules/vpc](modules/vpc) — сеть
 - [modules/ecr](modules/ecr) — ECR
+- [modules/eks](modules/eks) — EKS
+- [charts/django-app](charts/django-app) — Helm chart для Django
 
 ## Удаление инфраструктуры
 

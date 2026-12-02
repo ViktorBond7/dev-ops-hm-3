@@ -15,7 +15,7 @@ output "aws_ecr_repository_url" {
 
 output "aws_ecr_repository_name" {
   description = "Назва ECR репозиторію"
-  value       = element(reverse(split("/", module.ecr.repository_url)), 0)
+  value       = module.ecr.repository_name
 }
 
 #-------------EKS-----------------
