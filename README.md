@@ -1,4 +1,4 @@
-# lesson-5 — Terraform AWS Infrastructure
+# Terraform AWS Infrastructure
 
 Проект поднимает базовую инфраструктуру в AWS с помощью Terraform:
 
