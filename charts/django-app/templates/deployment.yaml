@@ -5,7 +5,9 @@ metadata:
   labels:
     app: {{ .Release.Name }}-django
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       app: {{ .Release.Name }}-django
@@ -23,5 +25,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-django-config
+            - secretRef:
+                name: {{ .Release.Name }}-django-secrets
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

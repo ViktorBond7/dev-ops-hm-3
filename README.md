@@ -1,51 +1,51 @@
 # Terraform AWS Infrastructure
 
-Проект поднимает базовую инфраструктуру в AWS с помощью Terraform:
+This project provisions baseline AWS infrastructure with Terraform:
 
-- backend для состояния Terraform (S3 + DynamoDB lock);
-- сеть (VPC, public/private subnets, IGW, NAT, route tables);
-- ECR репозиторий для Docker-образов.
-- EKS кластер + node group для запуска застосунку.
+- Terraform remote state backend (S3 + DynamoDB lock)
+- network stack (VPC, public/private subnets, IGW, NAT, route tables)
+- ECR repository for Docker images
+- EKS cluster + node group for application deployment
 
-## Что создается
+## What is created
 
-### Корневой модуль
+### Root modules
 
-- `module.s3_backend` — S3 бакет для tfstate и DynamoDB таблица для блокировок.
-- `module.vpc` — VPC и сетевые ресурсы.
-- `module.ecr` — ECR репозиторий + policy для push/pull в текущем AWS аккаунте.
-- `module.eks` — EKS кластер, IAM роли и managed node group.
+- `module.s3_backend` — S3 bucket for `tfstate` and DynamoDB table for state locking
+- `module.vpc` — VPC and networking resources
+- `module.ecr` — ECR repository + policy for push/pull in the current AWS account
+- `module.eks` — EKS cluster, IAM roles, and managed node group
 
-### Модули
+### Module details
 
 - `modules/s3-backend`
   - `aws_s3_bucket` + versioning + ownership controls
-  - `aws_s3_bucket_public_access_block` (повне блокування публічного доступу)
+  - `aws_s3_bucket_public_access_block` (full public access block)
   - `aws_s3_bucket_server_side_encryption_configuration` (SSE-S3, `AES256`)
-  - `aws_dynamodb_table` для lock
+  - `aws_dynamodb_table` for locking
 - `modules/vpc`
   - `aws_vpc`
-  - public/private subnets в 3 AZ
+  - public/private subnets in 3 AZs
   - `aws_internet_gateway`
   - `aws_eip` + `aws_nat_gateway`
-  - route tables и associations
+  - route tables and associations
 - `modules/ecr`
   - `aws_ecr_repository`
   - `aws_ecr_repository_policy`
 - `modules/eks`
   - `aws_eks_cluster`
   - `aws_eks_node_group`
-  - IAM роли и policy attachments для control plane и worker nodes
+  - IAM roles and policy attachments for control plane and worker nodes
 
-## Требования
+## Requirements
 
-- Terraform >= 1.4 (рекомендуется актуальная версия)
-- AWS CLI настроен (`aws configure`)
-- Права на создание: S3, DynamoDB, VPC, ECR, IAM policy documents
+- Terraform `>= 1.6.0, < 2.0.0`
+- AWS CLI configured (`aws configure`)
+- Permissions to create S3, DynamoDB, VPC, ECR, EKS, and IAM resources
 
-## Текущие параметры
+## Current parameters
 
-- Регион: `us-west-2`
+- Region: `us-west-2`
 - S3 backend bucket: `terraform-state-bucket-viktor-001001`
 - DynamoDB table: `terraform-locks`
 - VPC CIDR: `10.0.0.0/16`
@@ -57,44 +57,86 @@
 
 ## Helm chart (Django)
 
-У репозиторії є чарт [charts/django-app](charts/django-app):
+The repository includes [charts/django-app](charts/django-app):
 
-- `Deployment` (image з ECR + `envFrom` із `ConfigMap`)
-- `Service` типу `LoadBalancer`
+- `Deployment` (ECR image + `envFrom` with `ConfigMap`)
+- `Service` of type `LoadBalancer`
 - `HPA` (min `2`, max `6`, CPU `70%`)
-- `ConfigMap` для змінних середовища
+- `ConfigMap` for non-sensitive environment variables
+- `Secret` for sensitive values
 
-Базові команди:
+Basic commands:
 
 1. `helm lint ./charts/django-app`
 2. `helm upgrade --install django-app ./charts/django-app`
 
-## Важный момент по backend
+Pass secrets during deploy (recommended via `--set-string`):
 
-В проекте backend S3 уже прописан в [backend.tf](backend.tf), но сам S3 бакет/таблица создаются этим же проектом. Это классическая ситуация bootstrap.
+- `helm upgrade --install my-django ./charts/django-app --set-string secrets.POSTGRES_PASSWORD="your_password" --set-string secrets.DJANGO_SECRET_KEY="your_secret_key"`
 
-Рабочий порядок:
+> Values are injected into `Secret` via `secrets.POSTGRES_PASSWORD` and `secrets.DJANGO_SECRET_KEY` in [charts/django-app/values.yaml](charts/django-app/values.yaml).
 
-1. Временно закомментировать блок `terraform { backend "s3" ... }` в [backend.tf](backend.tf), либо запустить `terraform init -backend=false`.
-2. Создать backend-ресурсы:
+## Push Docker image to ECR
+
+1. Get the ECR repository URL:
+   - `terraform output -raw aws_ecr_repository_url`
+
+2. Log in to ECR with AWS CLI:
+   - `aws ecr get-login-password --region us-west-2 | docker login --username AWS --password-stdin <ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com`
+
+3. Tag and push the image:
+   - `docker tag django-app:latest <ECR_REPOSITORY_URL>:v1`
+   - `docker push <ECR_REPOSITORY_URL>:v1`
+
+4. Set Helm values in [charts/django-app/values.yaml](charts/django-app/values.yaml):
+   - `image.repository`: `<ECR_REPOSITORY_URL>` (without `:tag`)
+   - `image.tag`: fixed version tag, e.g. `v1`
+
+Example:
+
+- `image.repository: 099731417120.dkr.ecr.us-west-2.amazonaws.com/lesson-5-ecr`
+- `image.tag: v1`
+
+## Verify the result
+
+1. Connect `kubectl` to EKS:
+   - `aws eks update-kubeconfig --region us-west-2 --name eks-cluster-demo`
+
+2. Check resources (as requested):
+   - `kubectl get svc,hpa,pods`
+
+3. Get the `LoadBalancer` address:
+   - check `EXTERNAL-IP` in `kubectl get svc`
+   - or run: `kubectl get svc django-app-django -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'`
+
+> `LoadBalancer` address provisioning is not instant and may take a few minutes.
+
+## Important backend note (bootstrap)
+
+The remote backend is already configured in [backend.tf](backend.tf), but the S3 bucket and DynamoDB table are created by this same project. This requires a bootstrap flow.
+
+Recommended sequence:
+
+1. Temporarily comment out `terraform { backend "s3" ... }` in [backend.tf](backend.tf), or run `terraform init -backend=false`.
+2. Create backend resources:
    - `terraform apply -target=module.s3_backend`
-3. Вернуть backend-конфиг в [backend.tf](backend.tf).
-4. Выполнить миграцию стейта:
+3. Restore backend config in [backend.tf](backend.tf).
+4. Migrate state:
    - `terraform init -migrate-state`
-5. Дальше обычный цикл:
+5. Continue as usual:
    - `terraform plan`
    - `terraform apply`
 
-## Быстрый старт
+## Quick start
 
-1. Инициализация:
+1. Initialize:
    - `terraform init`
-2. Проверка форматирования и валидация:
+2. Format and validate:
    - `terraform fmt -recursive`
    - `terraform validate`
-3. План:
+3. Plan:
    - `terraform plan -out tfplan`
-4. Применение:
+4. Apply:
    - `terraform apply tfplan`
 
 ## Outputs
@@ -107,28 +149,28 @@
 - `eks_cluster_name`
 - `eks_node_role_arn`
 
-## Важливо про Free Tier
+## Free Tier note
 
-Це рішення **не є Free Tier friendly**:
+This setup is **not Free Tier friendly**:
 
-- EKS control plane оплачується погодинно (навіть без навантаження).
-- NAT Gateway також оплачується погодинно + за трафік.
-- На малих інстансах Free Tier (`t2.micro`/`t3.micro`) після запуску системних pod-ів кластера (`kube-system`) ресурсів зазвичай не вистачає, щоб стабільно розмістити `2` репліки Django (як у цьому chart)!!!!!
-- Worker nodes (`t3.micro`) формально можуть входити у free tier лише за окремих умов акаунта, але в сумі з EKS/NAT цей стенд не буде безкоштовним.
+- EKS control plane is billed hourly.
+- NAT Gateway is billed hourly + data processing.
+- On small Free Tier instances (`t2.micro`/`t3.micro`), after system pods (`kube-system`) are scheduled, there is usually not enough capacity to run `2` Django replicas reliably.
+- Even if worker nodes may qualify for Free Tier in some cases, the full stack (EKS + NAT + LB) is not free.
 
-## Структура проекта
+## Project structure
 
-- [main.tf](main.tf) — провайдер и вызов модулей
-- [backend.tf](backend.tf) — remote backend S3
-- [outputs.tf](outputs.tf) — выходные значения корня
-- [modules/s3-backend](modules/s3-backend) — backend ресурсы
-- [modules/vpc](modules/vpc) — сеть
+- [main.tf](main.tf) — provider and module calls
+- [backend.tf](backend.tf) — S3 remote backend
+- [outputs.tf](outputs.tf) — root outputs
+- [modules/s3-backend](modules/s3-backend) — backend resources
+- [modules/vpc](modules/vpc) — networking
 - [modules/ecr](modules/ecr) — ECR
 - [modules/eks](modules/eks) — EKS
-- [charts/django-app](charts/django-app) — Helm chart для Django
+- [charts/django-app](charts/django-app) — Django Helm chart
 
-## Удаление инфраструктуры
+## Destroy infrastructure
 
 - `terraform destroy`
 
-Перед `destroy` убедитесь, что в ECR нет образов и S3 бакет не содержит объектов/версий, иначе удаление может завершиться ошибкой.
+Before destroy, make sure ECR has no images and the S3 bucket has no objects/versions; otherwise deletion may fail.
