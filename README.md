@@ -139,6 +139,70 @@ Recommended sequence:
 4. Apply:
    - `terraform apply tfplan`
 
+## How to apply Terraform
+
+Use this flow when deploying from scratch:
+
+1. Initialize providers/modules:
+   - `terraform init`
+2. Validate configuration:
+   - `terraform validate`
+3. Plan:
+   - `terraform plan`
+4. Apply:
+   - `terraform apply`
+
+If this is the first run and EKS data sources fail because the cluster does not exist yet, apply EKS first and then run full apply:
+
+1. `terraform apply -target=module.eks`
+2. `terraform apply`
+
+## How to verify Jenkins job
+
+1. Get Jenkins endpoint:
+   - `kubectl get svc -n jenkins`
+   - `kubectl get svc jenkins -n jenkins`
+   - `kubectl get svc jenkins -n jenkins -o wide`
+   - open the `EXTERNAL-IP`/hostname in a browser.
+2. Log in to Jenkins (credentials from your Jenkins values/secrets setup).
+3. Open the pipeline job (for example `goit-django-docker`).
+4. Run **Build Now**.
+5. Verify build stages:
+   - checkout source
+   - build image from `Dockerfile`
+   - push image to ECR
+   - update tag in GitOps `values.yaml`
+   - push commit to `lesson-8-9`
+6. Confirm results:
+   - new image tag in ECR
+   - new commit in Git repository
+
+## How to see result in Argo CD
+
+1. Ensure Argo CD `Application` resources exist:
+   - `kubectl get applications.argoproj.io -n argocd`
+2. Install/update Argo CD Applications chart:
+   - `helm upgrade --install argo-cd-apps modules/argo_cd/charts -n argocd -f modules/argo_cd/values.yaml`
+3. Get Argo CD endpoint (in terminal) for browser access:
+   - If `argocd-server` is `LoadBalancer`:
+     - `kubectl get svc argocd-server -n argocd`
+     - `kubectl get svc argocd-server -n argocd -o wide`
+     - open `EXTERNAL-IP` (or hostname) in browser.
+   - If service is `ClusterIP`:
+     - `kubectl port-forward svc/argocd-server -n argocd 8080:443`
+     - open `https://localhost:8080`
+4. Get Argo CD admin password:
+   - `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 --decode`
+   - username: `admin`
+5. Open Argo CD UI.
+6. Open your application and check:
+   - **Sync Status** = `Synced`
+   - **Health** = `Healthy`
+7. If needed, run manual sync from UI or CLI:
+   - `argocd app sync <app-name>`
+8. Verify deployed objects in cluster:
+   - `kubectl get deploy,svc,pods -n <app-namespace>`
+
 ## Outputs
 
 - `s3_bucket_name`
