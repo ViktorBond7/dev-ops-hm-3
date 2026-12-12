@@ -36,3 +36,11 @@ output "eks_node_role_arn" {
 }
 
 
+output "jenkins_release_name" {
+  value = module.jenkins.jenkins_release_name
+}
+
+output "jenkins_namespace" {
+  value = module.jenkins.jenkins_namespace
+}
+

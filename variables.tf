@@ -1,0 +1,17 @@
+variable "jenkins_admin_user" {
+  type = string
+}
+
+variable "jenkins_admin_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "github_username" {
+  type = string
+}
+
+variable "github_token" {
+  type      = string
+  sensitive = true
+}

@@ -53,3 +53,4 @@ resource "aws_eks_cluster" "eks" {
   # Залежність від IAM-політики для ролі EKS
   depends_on = [aws_iam_role_policy_attachment.eks]
 }
+

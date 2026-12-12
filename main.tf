@@ -33,8 +33,50 @@ module "eks" {
   source        = "./modules/eks"           # Шлях до модуля EKS
   cluster_name  = "eks-cluster-demo"        # Назва кластера
   subnet_ids    = module.vpc.public_subnets # ID підмереж
-  instance_type = "t3.micro"                # Тип інстансів
-  desired_size  = 1                         # Бажана кількість нодів
+  instance_type = ["m7i-flex.large"]        # Тип інстансів
+  disk_size     = 30                        # Розмір диска нодів у GiB (замість 20)
+  desired_size  = 2                         # Бажана кількість нодів
   max_size      = 2                         # Максимальна кількість нодів
   min_size      = 1                         # Мінімальна кількість нодів
+}
+
+data "aws_eks_cluster" "eks" {
+  name = module.eks.eks_cluster_name
+}
+
+data "aws_eks_cluster_auth" "eks" {
+  name = module.eks.eks_cluster_name
+}
+
+provider "helm" {
+  kubernetes = {
+    host                   = data.aws_eks_cluster.eks.endpoint
+    cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
+    token                  = data.aws_eks_cluster_auth.eks.token
+  }
+}
+
+ provider "kubernetes" {
+    host                   = data.aws_eks_cluster.eks.endpoint
+    cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
+    token                  = data.aws_eks_cluster_auth.eks.token
+  }
+
+
+
+module "jenkins" {
+  source       = "./modules/jenkins"
+  cluster_name = module.eks.eks_cluster_name
+  oidc_provider_arn = module.eks.oidc_provider_arn
+  oidc_provider_url = module.eks.oidc_provider_url
+  jenkins_admin_user     = var.jenkins_admin_user
+  jenkins_admin_password = var.jenkins_admin_password
+  github_username        = var.github_username
+  github_token           = var.github_token
+
+   providers = {
+    helm = helm
+  }
+
+  depends_on = [ module.eks ]
 }
