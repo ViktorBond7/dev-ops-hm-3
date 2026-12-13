@@ -11,14 +11,16 @@ variable "engine_cluster" {
   type    = string
   default = "aurora-postgresql"
 }
-variable "aurora_replica_count" {
-  type    = number
-  default = 1
-}
 
 variable "aurora_instance_count" {
-  type    = number
-  default = 2 # 1 primary + 1 replica
+  description = "Total Aurora instances in cluster (includes writer). Minimum 1."
+  type        = number
+  default     = 2 # 1 writer + 1 reader
+
+  validation {
+    condition     = var.aurora_instance_count >= 1
+    error_message = "aurora_instance_count must be >= 1."
+  }
 }
 variable "engine_version" {
   type        = string
@@ -80,7 +82,11 @@ variable "multi_az" {
 
 variable "parameters" {
   type    = map(string)
-  default = {}
+  default = {
+    max_connections = "200"
+    log_statement   = "ddl"
+    work_mem        = "4096"
+  }
 }
 
 variable "use_aurora" {
@@ -90,7 +96,7 @@ variable "use_aurora" {
 
 variable "backup_retention_period" {
   type    = number
-  default = 7
+  default = 1
 }
 
 variable "tags" {

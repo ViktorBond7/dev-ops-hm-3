@@ -33,7 +33,7 @@ resource "aws_rds_cluster_instance" "aurora_writer" {
 
 # Reader replicas
 resource "aws_rds_cluster_instance" "aurora_readers" {
-  count                = var.use_aurora ? var.aurora_replica_count : 0
+  count                = var.use_aurora ? (var.aurora_instance_count > 1 ? var.aurora_instance_count - 1 : 0) : 0
   identifier           = "${var.name}-reader-${count.index}"
   cluster_identifier   = aws_rds_cluster.aurora[0].id
   instance_class       = var.instance_class

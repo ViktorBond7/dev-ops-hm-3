@@ -87,11 +87,18 @@ Basic commands:
 1. `helm lint ./charts/django-app`
 2. `helm upgrade --install django-app ./charts/django-app`
 
-Pass secrets during deploy (recommended via `--set-string`):
+Secrets setup (two modes):
 
-- `helm upgrade --install my-django ./charts/django-app --set-string secrets.POSTGRES_PASSWORD="your_password" --set-string secrets.DJANGO_SECRET_KEY="your_secret_key"`
+1. Existing Secret mode (`secrets.create: false`)
+    - create secret before Helm deploy:
+       - `kubectl create secret generic django-app-secret --namespace default --from-literal=POSTGRES_PASSWORD='postgres_secret' --from-literal=DJANGO_SECRET_KEY='django_secret'`
+    - keep `secrets.existingSecret: "django-app-secret"` in [charts/django-app/values.yaml](charts/django-app/values.yaml).
 
-> Values are injected into `Secret` via `secrets.POSTGRES_PASSWORD` and `secrets.DJANGO_SECRET_KEY` in [charts/django-app/values.yaml](charts/django-app/values.yaml).
+2. Chart-managed Secret mode (`secrets.create: true`)
+    - pass values on deploy:
+       - `helm upgrade --install my-django ./charts/django-app --set-string secrets.create=true --set-string secrets.POSTGRES_PASSWORD="your_password" --set-string secrets.DJANGO_SECRET_KEY="your_secret_key"`
+
+If you use another secret name (for example `example-app-django-secrets`), set the same value in `secrets.existingSecret`.
 
 ## Push Docker image to ECR
 
@@ -215,6 +222,41 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - new image tag in ECR
    - new commit in Git repository
 
+## CI/CD scheme
+
+```mermaid
+flowchart LR
+   DEV[Developer]
+   GIT[(Git repository\napp source + Helm values)]
+   JENKINS[Jenkins Pipeline]
+   KANIKO[Kaniko build pod]
+   ECR[(Amazon ECR)]
+   GITOPS[GitOps commit\n(update image tag in values.yaml)]
+   ARGO[Argo CD]
+   EKS[(EKS cluster)]
+   APP[Django Deployment/Service]
+
+   DEV -->|push code| GIT
+   GIT -->|webhook/poll| JENKINS
+   JENKINS -->|run build stage| KANIKO
+   KANIKO -->|build + push image| ECR
+   JENKINS -->|commit new tag| GITOPS
+   GITOPS -->|push to branch| GIT
+   GIT -->|watch targetRevision| ARGO
+   ARGO -->|sync manifests| EKS
+   EKS --> APP
+   APP -->|pull image| ECR
+```
+
+Pipeline flow summary:
+
+1. Developer pushes code to Git.
+2. Jenkins runs pipeline and starts Kaniko build.
+3. Kaniko builds image and pushes to ECR.
+4. Jenkins updates image tag in GitOps `values.yaml` and pushes commit.
+5. Argo CD detects Git change and syncs application to EKS.
+6. Kubernetes pulls the new image from ECR and rolls out pods.
+
 ## How to see result in Argo CD
 
 1. Ensure Argo CD `Application` resources exist:
@@ -245,6 +287,92 @@ If this is the first run and EKS data sources fail because the cluster does not 
 8. Verify deployed objects in cluster:
    - `kubectl get deploy,svc,pods -n <app-namespace>`
 
+## RDS module: structure and usage
+
+RDS module files in [modules/rds](modules/rds):
+
+- [modules/rds/shared.tf](modules/rds/shared.tf) — shared resources (`aws_db_subnet_group`, `aws_security_group`)
+- [modules/rds/rds.tf](modules/rds/rds.tf) — standard RDS (`aws_db_instance`) and `aws_db_parameter_group`
+- [modules/rds/aurora.tf](modules/rds/aurora.tf) — Aurora cluster, writer, readers, cluster parameter group
+- [modules/rds/variables.tf](modules/rds/variables.tf) — module input variables
+- [modules/rds/outputs.tf](modules/rds/outputs.tf) — module outputs
+
+Example module usage:
+
+```hcl
+module "rds" {
+  source = "./modules/rds"
+
+  name                  = "myapp-db"
+  use_aurora            = false
+  instance_class        = "db.t3.micro"
+  engine                = "postgres"
+  engine_version        = "17.7"
+  multi_az              = false
+
+  db_name               = "myapp"
+  username              = "postgres"
+  manage_master_user_password = true
+
+  subnet_private_ids    = module.vpc.private_subnets
+  subnet_public_ids     = module.vpc.public_subnets
+  publicly_accessible   = true
+  vpc_id                = module.vpc.vpc_id
+
+  parameters = {
+    max_connections = "200"
+    log_statement   = "ddl"
+    work_mem        = "4096"
+  }
+}
+```
+
+### RDS module variables
+
+- `name` — DB resource base name.
+- `use_aurora` — switch mode:
+  - `true` → Aurora cluster.
+  - `false` → single `aws_db_instance`.
+- `engine` — engine for standard RDS (for example `postgres`).
+- `engine_version` — engine version for standard RDS.
+- `engine_cluster` — engine for Aurora cluster (for example `aurora-postgresql`).
+- `engine_version_cluster` — engine version for Aurora cluster.
+- `instance_class` — instance class for DB compute (for example `db.t3.micro`).
+- `allocated_storage` — storage size (GiB), for standard RDS.
+- `aurora_instance_count` — total Aurora instances count (writer + readers), minimum 1.
+- `db_name` — database name.
+- `username` — master username.
+- `password` — optional manual password (used only when `manage_master_user_password = false`).
+- `manage_master_user_password` — when `true`, AWS stores password in Secrets Manager.
+- `subnet_private_ids` — private subnet IDs list.
+- `subnet_public_ids` — public subnet IDs list.
+- `publicly_accessible` — choose subnet group source and public exposure.
+- `vpc_id` — VPC ID for security group.
+- `multi_az` — Multi-AZ for standard RDS mode.
+- `backup_retention_period` — backup retention days.
+- `parameters` — DB parameter map (for parameter groups).
+- `parameter_group_family_rds` — family for `aws_db_parameter_group`.
+- `parameter_group_family_aurora` — family for `aws_rds_cluster_parameter_group`.
+- `tags` — common tags map.
+
+### How to change DB type, engine, instance class
+
+Edit `module "rds"` in [main.tf](main.tf#L90-L131):
+
+1. Change DB type:
+   - set `use_aurora = true` for Aurora
+   - set `use_aurora = false` for standard RDS
+2. Change engine/version:
+   - standard RDS: update `engine` + `engine_version`
+   - Aurora: update `engine_cluster` + `engine_version_cluster`
+3. Change instance size:
+   - set `instance_class` (for example `db.t3.micro` → `db.t3.small`)
+4. Change HA mode (standard RDS):
+   - set `multi_az = true/false`
+5. Apply changes:
+   - `terraform plan`
+   - `terraform apply`
+
 ## Outputs
 
 - `s3_bucket_name`
@@ -256,6 +384,8 @@ If this is the first run and EKS data sources fail because the cluster does not 
 - `eks_node_role_arn`
 - `jenkins_release_name`
 - `jenkins_namespace`
+- `db_endpoint`
+- `db_master_secret_arn` (sensitive)
 
 ## Free Tier note
 

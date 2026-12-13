@@ -26,6 +26,6 @@ spec:
             - configMapRef:
                 name: {{ .Release.Name }}-django-config
             - secretRef:
-                name: {{ .Release.Name }}-django-secrets
+              name: {{ if .Values.secrets.create }}{{ .Release.Name }}-django-secrets{{ else }}{{ required "secrets.existingSecret is required when secrets.create=false" .Values.secrets.existingSecret }}{{ end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
