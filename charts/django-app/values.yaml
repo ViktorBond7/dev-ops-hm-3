@@ -27,6 +27,8 @@ config:
   DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,django, a6b8e8482afe5455081a5fdb688c06a2-811084446.us-west-2.elb.amazonaws.com
 
 secrets:
+  create: false
+  existingSecret: "django-app-secret"
   POSTGRES_PASSWORD: ""
   DJANGO_SECRET_KEY: ""
 

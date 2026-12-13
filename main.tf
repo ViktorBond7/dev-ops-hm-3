@@ -73,6 +73,7 @@ module "jenkins" {
   jenkins_admin_password = var.jenkins_admin_password
   github_username        = var.github_username
   github_token           = var.github_token
+  ecr_registry           = split("/", module.ecr.repository_url)[0]
 
    providers = {
     helm = helm

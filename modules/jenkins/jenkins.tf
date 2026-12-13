@@ -86,6 +86,7 @@ resource "kubernetes_secret" "jenkins_secrets" {
     jenkins-admin-password = var.jenkins_admin_password
     github-username        = var.github_username
     github-token           = var.github_token
+    ecr-registry           = var.ecr_registry
   }
 
   type = "Opaque"

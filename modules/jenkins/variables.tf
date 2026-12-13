@@ -36,3 +36,8 @@ variable "jenkins_admin_user" {
 variable "github_username" {
   type = string
 }
+
+variable "ecr_registry" {
+  description = "ECR registry hostname, for example 123456789012.dkr.ecr.us-west-2.amazonaws.com"
+  type        = string
+}

@@ -13,6 +13,11 @@ controller:
         secretKeyRef:
           name: jenkins-custom-secrets
           key: github-token
+    - name: ECR_REGISTRY
+      valueFrom:
+        secretKeyRef:
+          name: jenkins-custom-secrets
+          key: ecr-registry
 
   serviceType: LoadBalancer
   servicePort: 80
