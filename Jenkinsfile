@@ -54,7 +54,7 @@ spec:
           )]) {
             withEnv([
               "NEW_TAG=${env.IMAGE_TAG}",
-              "GITOPS_BRANCH=lesson-8-9",
+              "GITOPS_BRANCH=lesson-db-module",
               "VALUES_FILE=charts/django-app/values.yaml"
             ]) {
               sh '''
