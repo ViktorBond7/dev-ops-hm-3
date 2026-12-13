@@ -72,7 +72,7 @@ controller:
                 scm {
                   git {
                     remote {
-                      url('https://github.com/ViktorBond7/jango-app')
+                      url('https://github.com/ViktorBond7/dev-ops-hm-3')
                       credentials('github-token')
                     }
                     branches('*/lesson-4')
@@ -87,7 +87,7 @@ controller:
                             scm {
                               git {
                                 remote {
-                                  url("https://github.com/ViktorBond7/jango-app")
+                                  url("https://github.com/ViktorBond7/dev-ops-hm-3")
                                   credentials("github-token")
                                 }
                                 branches("*/lesson-4")

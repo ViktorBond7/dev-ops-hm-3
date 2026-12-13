@@ -53,7 +53,9 @@ This project provisions baseline AWS infrastructure with Terraform:
 - Private subnets: `10.0.4.0/24`, `10.0.5.0/24`, `10.0.6.0/24`
 - ECR: `lesson-5-ecr`
 - EKS cluster: `eks-cluster-demo`
-- Node instance type: `t3.micro`
+- Node instance type: `m7i-flex.large`
+- Node disk size: `30 GiB`
+- Node scaling: `min=1`, `desired=2`, `max=2`
 
 ## Helm chart (Django)
 
@@ -183,13 +185,17 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - `kubectl get applications.argoproj.io -n argocd`
 2. Install/update Argo CD Applications chart:
    - `helm upgrade --install argo-cd-apps modules/argo_cd/charts -n argocd -f modules/argo_cd/values.yaml`
+   - make sure `targetRevision` in `modules/argo_cd/values.yaml` is set to `lesson-8-9`
 3. Get Argo CD endpoint (in terminal) for browser access:
-   - If `argocd-server` is `LoadBalancer`:
-     - `kubectl get svc argocd-server -n argocd`
-     - `kubectl get svc argocd-server -n argocd -o wide`
+    - Find the real Argo CD server service name:
+       - `kubectl get svc -n argocd`
+       - in many installs it is `argo-cd-argocd-server` (not `argocd-server`)
+    - If Argo CD server service is `LoadBalancer`:
+       - `kubectl get svc <argocd-server-service-name> -n argocd`
+       - `kubectl get svc <argocd-server-service-name> -n argocd -o wide`
      - open `EXTERNAL-IP` (or hostname) in browser.
    - If service is `ClusterIP`:
-     - `kubectl port-forward svc/argocd-server -n argocd 8080:443`
+       - `kubectl port-forward svc/<argocd-server-service-name> -n argocd 8080:443`
      - open `https://localhost:8080`
 4. Get Argo CD admin password:
    - `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 --decode`
@@ -199,7 +205,7 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - **Sync Status** = `Synced`
    - **Health** = `Healthy`
 7. If needed, run manual sync from UI or CLI:
-   - `argocd app sync <app-name>`
+   - `argocd app sync example-app`
 8. Verify deployed objects in cluster:
    - `kubectl get deploy,svc,pods -n <app-namespace>`
 
@@ -212,6 +218,8 @@ If this is the first run and EKS data sources fail because the cluster does not 
 - `eks_cluster_endpoint`
 - `eks_cluster_name`
 - `eks_node_role_arn`
+- `jenkins_release_name`
+- `jenkins_namespace`
 
 ## Free Tier note
 
@@ -231,6 +239,8 @@ This setup is **not Free Tier friendly**:
 - [modules/vpc](modules/vpc) — networking
 - [modules/ecr](modules/ecr) — ECR
 - [modules/eks](modules/eks) — EKS
+- [modules/jenkins](modules/jenkins) — Jenkins via Helm
+- [modules/argo_cd](modules/argo_cd) — Argo CD + Argo CD applications chart
 - [charts/django-app](charts/django-app) — Django Helm chart
 
 ## Destroy infrastructure
