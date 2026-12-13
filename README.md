@@ -15,6 +15,9 @@ This project provisions baseline AWS infrastructure with Terraform:
 - `module.vpc` — VPC and networking resources
 - `module.ecr` — ECR repository + policy for push/pull in the current AWS account
 - `module.eks` — EKS cluster, IAM roles, and managed node group
+- `module.jenkins` — Jenkins deployment via Helm
+- `module.argo_cd` — Argo CD core + applications chart
+- `module.rds` — database module with Aurora/RDS switch
 
 ### Module details
 
@@ -36,6 +39,16 @@ This project provisions baseline AWS infrastructure with Terraform:
   - `aws_eks_cluster`
   - `aws_eks_node_group`
   - IAM roles and policy attachments for control plane and worker nodes
+- `modules/jenkins`
+   - Jenkins Helm release
+   - JCasC seed job
+- `modules/argo_cd`
+   - Argo CD Helm release
+   - Argo CD applications Helm release
+- `modules/rds`
+   - `use_aurora = true` → Aurora cluster + writer (+ optional readers)
+   - `use_aurora = false` → single `aws_db_instance`
+   - shared `aws_db_subnet_group`, `aws_security_group`, parameter groups
 
 ## Requirements
 
@@ -56,6 +69,8 @@ This project provisions baseline AWS infrastructure with Terraform:
 - Node instance type: `m7i-flex.large`
 - Node disk size: `30 GiB`
 - Node scaling: `min=1`, `desired=2`, `max=2`
+- DB mode: `use_aurora = true`
+- DB instance class: `db.t3.medium`
 
 ## Helm chart (Django)
 
@@ -140,6 +155,27 @@ Recommended sequence:
    - `terraform plan -out tfplan`
 4. Apply:
    - `terraform apply tfplan`
+
+## Hide DB password
+
+Do not hardcode DB password in [main.tf](main.tf).
+
+The RDS module now uses AWS-managed password rotation/storage:
+
+- `manage_master_user_password = true`
+- password is stored in AWS Secrets Manager
+- Terraform outputs only the secret ARN (sensitive), not plaintext
+
+Use one of these safe options:
+
+1. Recommended: keep managed password mode enabled (no password variable needed).
+2. Optional fallback (manual password mode):
+   - set `manage_master_user_password = false`
+   - pass `TF_VAR_db_password` or local `terraform.tfvars`
+
+Get Secrets Manager ARN after apply:
+
+- `terraform output -raw db_master_secret_arn`
 
 ## How to apply Terraform
 
@@ -241,6 +277,7 @@ This setup is **not Free Tier friendly**:
 - [modules/eks](modules/eks) — EKS
 - [modules/jenkins](modules/jenkins) — Jenkins via Helm
 - [modules/argo_cd](modules/argo_cd) — Argo CD + Argo CD applications chart
+- [modules/rds](modules/rds) — Aurora/RDS switchable database module
 - [charts/django-app](charts/django-app) — Django Helm chart
 
 ## Destroy infrastructure

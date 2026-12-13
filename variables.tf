@@ -15,3 +15,10 @@ variable "github_token" {
   type      = string
   sensitive = true
 }
+
+variable "db_password" {
+  type      = string
+  default   = null
+  nullable  = true
+  sensitive = true
+}

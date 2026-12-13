@@ -44,3 +44,14 @@ output "jenkins_namespace" {
   value = module.jenkins.jenkins_namespace
 }
 
+output "db_endpoint" {
+  description = "Database endpoint (Aurora or standard RDS)"
+  value       = module.rds.aurora_cluster_endpoint != null ? module.rds.aurora_cluster_endpoint : module.rds.standard_instance_endpoint
+}
+
+output "db_master_secret_arn" {
+  description = "Secrets Manager ARN for DB master user password"
+  value       = module.rds.master_user_secret_arn
+  sensitive   = true
+}
+
