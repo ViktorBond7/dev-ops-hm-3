@@ -9,6 +9,11 @@ applications:
       helm:
         valueFiles:
           - values.yaml
+        parameters:
+          - name: secrets.create
+            value: "false"
+          - name: secrets.existingSecret
+            value: django-app-secret
     destination:
       server: https://kubernetes.default.svc
       namespace: default
