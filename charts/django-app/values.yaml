@@ -2,7 +2,7 @@ replicaCount: 2
 
 image:
   repository: "099731417120.dkr.ecr.us-west-2.amazonaws.com/lesson-5-ecr"
-  tag: v26
+  tag: v1
   pullPolicy: IfNotPresent
 
 service:
