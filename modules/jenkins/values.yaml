@@ -19,10 +19,10 @@ controller:
           name: jenkins-custom-secrets
           key: ecr-registry
 
-  serviceType: LoadBalancer
-  servicePort: 80
+  serviceType: ClusterIP
+  servicePort: 8080
   service:
-    port: 80
+    port: 8080
     targetPort: 8080
 
   image:
