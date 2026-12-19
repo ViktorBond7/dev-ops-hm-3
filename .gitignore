@@ -38,3 +38,4 @@ Thumbs.db
 
 # Ignore Terraform variable files that are likely to contain sensitive data
 *.tfvars
+

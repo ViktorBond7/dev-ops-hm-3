@@ -1,7 +1,7 @@
 variable "name" {
   description = "Назва Helm-релізу"
   type        = string
-  default     = "argo-cd"
+  default     = "argocd"
 }
 
 variable "namespace" {
