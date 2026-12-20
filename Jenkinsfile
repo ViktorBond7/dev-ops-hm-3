@@ -33,8 +33,8 @@ spec:
         container('kaniko') {
           sh '''
             /kaniko/executor \\
-              --context "$(pwd)/app" \\
-              --dockerfile "$(pwd)"/app/Dockerfile \\
+              --context "$(pwd)/django-docker-app/app" \\
+              --dockerfile "$(pwd)/django-docker-app/app/Dockerfile" \\
               --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" \\
               --cache=true \\
               --insecure \\
