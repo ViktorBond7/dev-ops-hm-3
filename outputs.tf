@@ -44,6 +44,26 @@ output "jenkins_namespace" {
   value = module.jenkins.jenkins_namespace
 }
 
+output "monitoring_release_name" {
+  description = "Helm release name for Prometheus/Grafana stack"
+  value       = module.monitoring.release_name
+}
+
+output "monitoring_namespace" {
+  description = "Namespace where Prometheus/Grafana stack is deployed"
+  value       = module.monitoring.namespace
+}
+
+output "metrics_server_release_name" {
+  description = "Helm release name for metrics-server"
+  value       = module.monitoring.metrics_server_release_name
+}
+
+output "metrics_server_namespace" {
+  description = "Namespace where metrics-server is deployed"
+  value       = module.monitoring.metrics_server_namespace
+}
+
 output "db_endpoint" {
   description = "Database endpoint (Aurora or standard RDS)"
   value       = module.rds.aurora_cluster_endpoint != null ? module.rds.aurora_cluster_endpoint : module.rds.standard_instance_endpoint

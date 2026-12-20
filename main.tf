@@ -88,6 +88,16 @@ module "argo_cd" {
   chart_version = "5.46.4"
 }
 
+module "monitoring" {
+  source = "./modules/monitoring"
+
+  release_name  = "monitoring"
+  namespace     = "monitoring"
+  chart_version = "67.8.0"
+
+  depends_on = [module.eks]
+}
+
 module "rds" {
   source = "./modules/rds"
 

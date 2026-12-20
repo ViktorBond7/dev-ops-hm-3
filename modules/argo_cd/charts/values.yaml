@@ -5,7 +5,7 @@ applications:
     source:
       repoURL: https://github.com/ViktorBond7/dev-ops-hm-3.git
       path: charts/django-app
-      targetRevision: lesson-8-9
+      targetRevision: final-project
       helm:
         valueFiles:
           - values.yaml

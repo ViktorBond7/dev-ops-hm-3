@@ -17,6 +17,7 @@ This project provisions baseline AWS infrastructure with Terraform:
 - `module.eks` — EKS cluster, IAM roles, and managed node group
 - `module.jenkins` — Jenkins deployment via Helm
 - `module.argo_cd` — Argo CD core + applications chart
+- `module.monitoring` — Prometheus + Grafana stack via Helm
 - `module.rds` — database module with Aurora/RDS switch
 
 ### Module details
@@ -45,6 +46,8 @@ This project provisions baseline AWS infrastructure with Terraform:
 - `modules/argo_cd`
    - Argo CD Helm release
    - Argo CD applications Helm release
+- `modules/monitoring`
+   - kube-prometheus-stack Helm release (Prometheus, Grafana, Alertmanager)
 - `modules/rds`
    - `use_aurora = true` → Aurora cluster + writer (+ optional readers)
    - `use_aurora = false` → single `aws_db_instance`
@@ -247,6 +250,7 @@ If this is the first run and EKS data sources fail because the cluster does not 
 ## Monitoring: Prometheus and Grafana
 
 This project can be monitored with `kube-prometheus-stack` (Prometheus Operator, Prometheus, Alertmanager, Grafana).
+`metrics-server` is also deployed via Terraform so HPA can read CPU/memory metrics.
 
 What it gives:
 
@@ -254,7 +258,14 @@ What it gives:
 - Grafana provides ready dashboards for cluster health, CPU/memory, and workload behavior.
 - Alertmanager is included for alert routing (optional if you do not configure receivers).
 
-Install (Helm):
+Install (Terraform-managed):
+
+1. Apply Terraform (creates/updates monitoring release):
+   - `terraform apply`
+2. Verify release:
+   - `helm list -n monitoring`
+
+Manual Helm alternative:
 
 1. Add repository:
    - `helm repo add prometheus-community https://prometheus-community.github.io/helm-charts`
@@ -268,6 +279,8 @@ Verify:
 
 - `kubectl get pods -n monitoring`
 - `helm list -n monitoring`
+- `kubectl get apiservice v1beta1.metrics.k8s.io`
+- `kubectl top nodes`
 
 Open Grafana in browser:
 
@@ -446,6 +459,8 @@ Edit `module "rds"` in [main.tf](main.tf#L90-L131):
 - `eks_node_role_arn`
 - `jenkins_release_name`
 - `jenkins_namespace`
+- `monitoring_release_name`
+- `monitoring_namespace`
 - `db_endpoint`
 - `db_master_secret_arn` (sensitive)
 
@@ -469,6 +484,7 @@ This setup is **not Free Tier friendly**:
 - [modules/eks](modules/eks) — EKS
 - [modules/jenkins](modules/jenkins) — Jenkins via Helm
 - [modules/argo_cd](modules/argo_cd) — Argo CD + Argo CD applications chart
+- [modules/monitoring](modules/monitoring) — Prometheus + Grafana via kube-prometheus-stack
 - [modules/rds](modules/rds) — Aurora/RDS switchable database module
 - [charts/django-app](charts/django-app) — Django Helm chart
 
@@ -478,3 +494,5 @@ This setup is **not Free Tier friendly**:
 
 Before destroy, make sure ECR has no images and the S3 bucket has no objects/versions; otherwise deletion may fail.
 
+///////////////////////////////
+kubectl scale deployment example-app-django --replicas=0
