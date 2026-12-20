@@ -19,12 +19,12 @@ resources:
     memory: 512Mi
 
 config:
-  POSTGRES_DB: goit_db
-  POSTGRES_USER: goit_user
-  POSTGRES_HOST: db
+  POSTGRES_DB: myapp
+  POSTGRES_USER: postgres
+  POSTGRES_HOST: myapp-db.ct66gwesg69d.us-west-2.rds.amazonaws.com
   POSTGRES_PORT: "5432"
   DJANGO_DEBUG: "True"
-  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,django, a6b8e8482afe5455081a5fdb688c06a2-811084446.us-west-2.elb.amazonaws.com
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,django, ab7f1597bb13841eca9153a457d35a1b-2144085218.us-west-2.elb.amazonaws.com
 
 secrets:
   create: false
