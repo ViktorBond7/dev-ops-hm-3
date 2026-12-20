@@ -23,6 +23,7 @@ config:
   POSTGRES_USER: goit_user
   POSTGRES_HOST: db
   POSTGRES_PORT: "5432"
+  PGSSLMODE: "require"
   DJANGO_DEBUG: "True"
   DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,django, a6b8e8482afe5455081a5fdb688c06a2-811084446.us-west-2.elb.amazonaws.com
 
