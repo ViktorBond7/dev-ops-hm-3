@@ -80,7 +80,7 @@ controller:
                       url('https://github.com/ViktorBond7/dev-ops-hm-3')
                       credentials('github-token')
                     }
-                    branches('*/lesson-4')
+                    branches('*/final-project')
                   }
                 }
                 steps {
@@ -95,7 +95,7 @@ controller:
                                   url("https://github.com/ViktorBond7/dev-ops-hm-3")
                                   credentials("github-token")
                                 }
-                                branches("*/lesson-4")
+                                branches("*/final-project")
                               }
                             }
                           }
