@@ -4,12 +4,14 @@ variable "name" {
 }
 
 variable "engine" {
+  description = "Database engine for standard RDS instance"
   type        = string
   default     = "postgres"
 }
 variable "engine_cluster" {
-  type    = string
-  default = "aurora-postgresql"
+  description = "Database engine for Aurora cluster"
+  type        = string
+  default     = "aurora-postgresql"
 }
 
 variable "aurora_instance_count" {
@@ -23,29 +25,35 @@ variable "aurora_instance_count" {
   }
 }
 variable "engine_version" {
+  description = "Database engine version for standard RDS instance"
   type        = string
-  default     = "14.7"
+  default     = "17.7"
 }
 
 variable "instance_class" {
+  description = "Instance class for DB compute resources"
   type        = string
   default     = "db.t3.micro"
 }
 
 variable "allocated_storage" {
+  description = "Allocated storage in GiB for standard RDS instance"
   type        = number
   default     = 20
 }
 
 variable "db_name" {
-  type = string
+  description = "Initial database name to create"
+  type        = string
 }
 
 variable "username" {
-  type = string
+  description = "Master username for database access"
+  type        = string
 }
 
 variable "password" {
+  description = "Master password when manage_master_user_password is false"
   type      = string
   default   = null
   nullable  = true
@@ -59,28 +67,40 @@ variable "manage_master_user_password" {
 }
 
 variable "vpc_id" {
-  type = string
+  description = "VPC ID where database security group is created"
+  type        = string
 }
 
 variable "subnet_private_ids" {
-  type = list(string)
+  description = "Private subnet IDs used when publicly_accessible is false"
+  type        = list(string)
 }
 
 variable "subnet_public_ids" {
-  type = list(string)
+  description = "Public subnet IDs used when publicly_accessible is true"
+  type        = list(string)
 }
 
 variable "publicly_accessible" {
+  description = "Whether DB instances should have public accessibility"
   type    = bool
   default = false
 }
 
 variable "multi_az" {
+  description = "Enable Multi-AZ deployment for standard RDS instance"
   type    = bool
   default = false
 }
 
+variable "db_port" {
+  description = "Database port exposed by the security group"
+  type        = number
+  default     = 5432
+}
+
 variable "parameters" {
+  description = "Database parameter map applied to RDS/Aurora parameter groups"
   type    = map(string)
   default = {
     max_connections = "200"
@@ -90,29 +110,35 @@ variable "parameters" {
 }
 
 variable "use_aurora" {
+  description = "If true create Aurora resources, otherwise create standard RDS instance"
   type    = bool
   default = false
 }
 
 variable "backup_retention_period" {
+  description = "Backup retention period in days"
   type    = number
   default = 1
 }
 
 variable "tags" {
+  description = "Common tags applied to module resources"
   type    = map(string)
   default = {}
 }
 
 variable "parameter_group_family_aurora" {
-  type    = string
-  default = "aurora-postgresql15"
+  description = "Parameter group family for Aurora cluster"
+  type        = string
+  default     = "aurora-postgresql15"
 }
 variable "engine_version_cluster" {
-  type    = string
-  default = "15.3"
+  description = "Database engine version for Aurora cluster"
+  type        = string
+  default     = "15.3"
 }
 variable "parameter_group_family_rds" {
-  type    = string
-  default = "postgres15"
+  description = "Parameter group family for standard RDS instance"
+  type        = string
+  default     = "postgres17"
 }

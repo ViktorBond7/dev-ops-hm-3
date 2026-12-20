@@ -415,3 +415,6 @@ This setup is **not Free Tier friendly**:
 - `terraform destroy`
 
 Before destroy, make sure ECR has no images and the S3 bucket has no objects/versions; otherwise deletion may fail.
+
+///////////////////////////////
+kubectl scale deployment example-app-django --replicas=0
