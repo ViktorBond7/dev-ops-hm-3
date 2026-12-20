@@ -12,7 +12,7 @@ resource "aws_rds_cluster" "aurora" {
   vpc_security_group_ids          = [aws_security_group.rds.id]
   backup_retention_period         = var.backup_retention_period
   skip_final_snapshot             = false
-  final_snapshot_identifier       = "${var.name}-final-snapshot"  
+  final_snapshot_identifier       = "${var.name}-final-snapshot"
   db_cluster_parameter_group_name = aws_rds_cluster_parameter_group.aurora[0].name
 
   tags = var.tags

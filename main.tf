@@ -56,50 +56,50 @@ provider "helm" {
   }
 }
 
- provider "kubernetes" {
-    host                   = data.aws_eks_cluster.eks.endpoint
-    cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
-    token                  = data.aws_eks_cluster_auth.eks.token
-  }
+provider "kubernetes" {
+  host                   = data.aws_eks_cluster.eks.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.eks.token
+}
 
 
 
 module "jenkins" {
-  source       = "./modules/jenkins"
-  cluster_name = module.eks.eks_cluster_name
-  oidc_provider_arn = module.eks.oidc_provider_arn
-  oidc_provider_url = module.eks.oidc_provider_url
+  source                 = "./modules/jenkins"
+  cluster_name           = module.eks.eks_cluster_name
+  oidc_provider_arn      = module.eks.oidc_provider_arn
+  oidc_provider_url      = module.eks.oidc_provider_url
   jenkins_admin_user     = var.jenkins_admin_user
   jenkins_admin_password = var.jenkins_admin_password
   github_username        = var.github_username
   github_token           = var.github_token
   ecr_registry           = split("/", module.ecr.repository_url)[0]
 
-   providers = {
+  providers = {
     helm = helm
   }
 
-  depends_on = [ module.eks ]
+  depends_on = [module.eks]
 }
 
 module "argo_cd" {
-  source       = "./modules/argo_cd"
-  namespace    = "argocd"
+  source        = "./modules/argo_cd"
+  namespace     = "argocd"
   chart_version = "5.46.4"
 }
 
 module "rds" {
   source = "./modules/rds"
 
-  name                       = "myapp-db"
-  use_aurora                 = false
-  aurora_instance_count      = 2
+  name                  = "myapp-db"
+  use_aurora            = false
+  aurora_instance_count = 2
 
   # --- Aurora-only ---
-  engine_cluster             = "aurora-postgresql"
-  engine_version_cluster     = "15.3"
+  engine_cluster                = "aurora-postgresql"
+  engine_version_cluster        = "15.3"
   parameter_group_family_aurora = "aurora-postgresql15"
-  
+
 
   # --- RDS-only ---
   engine                     = "postgres"
@@ -107,18 +107,19 @@ module "rds" {
   parameter_group_family_rds = "postgres17"
 
   # Common
-  instance_class             = "db.t3.micro"
-  allocated_storage          = 20
-  db_name                    = "myapp"
-  username                   = "postgres"
+  instance_class              = "db.t3.micro"
+  allocated_storage           = 20
+  db_name                     = "myapp"
+  username                    = "postgres"
   manage_master_user_password = true
-  password                   = var.db_password
-  subnet_private_ids         = module.vpc.private_subnets
-  subnet_public_ids          = module.vpc.public_subnets
-  publicly_accessible        = true
-  vpc_id                     = module.vpc.vpc_id
-  multi_az                   = false
-  backup_retention_period    = 1
+  password                    = var.db_password
+  subnet_private_ids          = module.vpc.private_subnets
+  subnet_public_ids           = module.vpc.public_subnets
+  publicly_accessible         = false
+  vpc_id                      = module.vpc.vpc_id
+  vpc_cidr_block              = "10.0.0.0/16"
+  multi_az                    = false
+  backup_retention_period     = 1
   parameters = {
     max_connections = "200"
     log_statement   = "ddl"

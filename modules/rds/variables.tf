@@ -54,10 +54,10 @@ variable "username" {
 
 variable "password" {
   description = "Master password when manage_master_user_password is false"
-  type      = string
-  default   = null
-  nullable  = true
-  sensitive = true
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
 }
 
 variable "manage_master_user_password" {
@@ -68,6 +68,11 @@ variable "manage_master_user_password" {
 
 variable "vpc_id" {
   description = "VPC ID where database security group is created"
+  type        = string
+}
+
+variable "vpc_cidr_block" {
+  description = "VPC CIDR block allowed to access database port"
   type        = string
 }
 
@@ -83,14 +88,14 @@ variable "subnet_public_ids" {
 
 variable "publicly_accessible" {
   description = "Whether DB instances should have public accessibility"
-  type    = bool
-  default = false
+  type        = bool
+  default     = false
 }
 
 variable "multi_az" {
   description = "Enable Multi-AZ deployment for standard RDS instance"
-  type    = bool
-  default = false
+  type        = bool
+  default     = false
 }
 
 variable "db_port" {
@@ -101,7 +106,7 @@ variable "db_port" {
 
 variable "parameters" {
   description = "Database parameter map applied to RDS/Aurora parameter groups"
-  type    = map(string)
+  type        = map(string)
   default = {
     max_connections = "200"
     log_statement   = "ddl"
@@ -111,20 +116,20 @@ variable "parameters" {
 
 variable "use_aurora" {
   description = "If true create Aurora resources, otherwise create standard RDS instance"
-  type    = bool
-  default = false
+  type        = bool
+  default     = false
 }
 
 variable "backup_retention_period" {
   description = "Backup retention period in days"
-  type    = number
-  default = 1
+  type        = number
+  default     = 1
 }
 
 variable "tags" {
   description = "Common tags applied to module resources"
-  type    = map(string)
-  default = {}
+  type        = map(string)
+  default     = {}
 }
 
 variable "parameter_group_family_aurora" {

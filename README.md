@@ -91,7 +91,7 @@ Secrets setup (two modes):
 
 1. Existing Secret mode (`secrets.create: false`)
     - create secret before Helm deploy:
-       - `kubectl create secret generic django-app-secret --namespace default --from-literal=POSTGRES_PASSWORD='postgres_secret' --from-literal=DJANGO_SECRET_KEY='django_secret'`
+       - `kubectl create secret generic django-app-secret --namespace default --from-literal=POSTGRES_PASSWORD='<your_password>' --from-literal=DJANGO_SECRET_KEY='<your_secret_key>'`
     - keep `secrets.existingSecret: "django-app-secret"` in [charts/django-app/values.yaml](charts/django-app/values.yaml).
 
 2. Chart-managed Secret mode (`secrets.create: true`)
@@ -134,6 +134,26 @@ Example:
    - or run: `kubectl get svc django-app-django -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'`
 
 > `LoadBalancer` address provisioning is not instant and may take a few minutes.
+
+## Service exposure mode (LoadBalancer vs ClusterIP)
+
+For cost and security reasons, some services were switched from `LoadBalancer` (AWS ELB) to `ClusterIP`.
+
+What this changes:
+
+- `LoadBalancer` service: has external endpoint (`EXTERNAL-IP`/hostname).
+- `ClusterIP` service: internal-only; access via `kubectl port-forward` or ingress.
+
+Quick checks:
+
+- `kubectl get svc -A`
+- if `EXTERNAL-IP` is empty and type is `ClusterIP`, this is expected behavior.
+
+Examples for browser access with `ClusterIP`:
+
+- Jenkins: `kubectl port-forward svc/jenkins -n jenkins 8080:8080`
+- Argo CD: `kubectl port-forward svc/<argocd-server-service-name> -n argocd 8080:443`
+- Django app (if switched to ClusterIP): `kubectl port-forward svc/example-app-django -n default 8000:80`
 
 ## Important backend note (bootstrap)
 
@@ -188,6 +208,8 @@ Get Secrets Manager ARN after apply:
 
 Use this flow when deploying from scratch:
 
+0. Create Jenkins namespace (required for clean first deployment):
+   - `kubectl create namespace jenkins`
 1. Initialize providers/modules:
    - `terraform init`
 2. Validate configuration:
@@ -221,6 +243,46 @@ If this is the first run and EKS data sources fail because the cluster does not 
 6. Confirm results:
    - new image tag in ECR
    - new commit in Git repository
+
+## Monitoring: Prometheus and Grafana
+
+This project can be monitored with `kube-prometheus-stack` (Prometheus Operator, Prometheus, Alertmanager, Grafana).
+
+What it gives:
+
+- Prometheus collects Kubernetes metrics (nodes, pods, workloads, API server).
+- Grafana provides ready dashboards for cluster health, CPU/memory, and workload behavior.
+- Alertmanager is included for alert routing (optional if you do not configure receivers).
+
+Install (Helm):
+
+1. Add repository:
+   - `helm repo add prometheus-community https://prometheus-community.github.io/helm-charts`
+   - `helm repo update`
+2. Create namespace:
+   - `kubectl create namespace monitoring`
+3. Install stack:
+   - `helm upgrade --install monitoring prometheus-community/kube-prometheus-stack -n monitoring`
+
+Verify:
+
+- `kubectl get pods -n monitoring`
+- `helm list -n monitoring`
+
+Open Grafana in browser:
+
+1. Port-forward:
+   - `kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80`
+2. Open `http://localhost:3000`
+3. Login:
+   - username: `admin`
+   - password: `kubectl get secret --namespace monitoring monitoring-grafana -o jsonpath="{.data.admin-password}" | base64 --decode`
+
+Open Prometheus in browser:
+
+1. Port-forward:
+   - `kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090`
+2. Open `http://localhost:9090`
 
 ## CI/CD scheme
 
@@ -416,5 +478,3 @@ This setup is **not Free Tier friendly**:
 
 Before destroy, make sure ECR has no images and the S3 bucket has no objects/versions; otherwise deletion may fail.
 
-///////////////////////////////
-kubectl scale deployment example-app-django --replicas=0

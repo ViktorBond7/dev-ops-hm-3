@@ -40,12 +40,12 @@ data "aws_eks_addon_version" "ebs_csi" {
 
 # EKS Addon з привʼязаною IRSA IAM роллю
 resource "aws_eks_addon" "ebs_csi_driver" {
-  cluster_name                  = aws_eks_cluster.eks.name
-  addon_name                    = "aws-ebs-csi-driver"
-  addon_version                 = data.aws_eks_addon_version.ebs_csi.version
-  resolve_conflicts_on_create   = "OVERWRITE"
-  service_account_role_arn      = aws_iam_role.ebs_csi_irsa_role.arn
-  resolve_conflicts_on_update  = "OVERWRITE"
+  cluster_name                = aws_eks_cluster.eks.name
+  addon_name                  = "aws-ebs-csi-driver"
+  addon_version               = data.aws_eks_addon_version.ebs_csi.version
+  resolve_conflicts_on_create = "OVERWRITE"
+  service_account_role_arn    = aws_iam_role.ebs_csi_irsa_role.arn
+  resolve_conflicts_on_update = "OVERWRITE"
 
   depends_on = [
     aws_iam_openid_connect_provider.oidc,
