@@ -89,7 +89,7 @@ controller:
                       pipelineJob("goit-django-docker") {
                         definition {
                           cpsScm {
-                            scriptPath("Jenkinsfile")
+                            scriptPath("Django/Jenkinsfile")
                             scm {
                               git {
                                 remote {
