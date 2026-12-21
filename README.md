@@ -20,6 +20,47 @@ This project provisions baseline AWS infrastructure with Terraform:
 - `module.monitoring` — Prometheus + Grafana stack via Helm
 - `module.rds` — database module with Aurora/RDS switch
 
+## Architecture scheme
+
+```mermaid
+flowchart TB
+   DEV[Developer]
+   GIT[(GitHub Repository)]
+   TF[Terraform Root Module]
+
+   subgraph AWS[Amazon Web Services]
+      subgraph NET[VPC]
+         PUB[Public Subnets]
+         PRIV[Private Subnets]
+      end
+
+      ECR[(ECR)]
+      RDS[(RDS/Aurora)]
+
+      subgraph EKS[EKS Cluster]
+         JENKINS[Jenkins]
+         ARGO[Argo CD]
+         APP[Django App]
+         MON[Prometheus + Grafana + metrics-server]
+      end
+   end
+
+   DEV --> GIT
+   DEV --> TF
+   TF --> NET
+   TF --> EKS
+   TF --> ECR
+   TF --> RDS
+
+   GIT --> JENKINS
+   JENKINS --> ECR
+   JENKINS --> GIT
+   ARGO --> GIT
+   ARGO --> APP
+   APP --> RDS
+   MON --> EKS
+```
+
 ### Module details
 
 - `modules/s3-backend`
@@ -55,7 +96,7 @@ This project provisions baseline AWS infrastructure with Terraform:
 
 ## Requirements
 
-- Terraform `>= 1.6.0, < 2.0.0`
+- Terraform `>= 1.6`
 - AWS CLI configured (`aws configure`)
 - Permissions to create S3, DynamoDB, VPC, ECR, EKS, and IAM resources
 
@@ -265,16 +306,6 @@ Install (Terraform-managed):
 2. Verify release:
    - `helm list -n monitoring`
 
-Manual Helm alternative:
-
-1. Add repository:
-   - `helm repo add prometheus-community https://prometheus-community.github.io/helm-charts`
-   - `helm repo update`
-2. Create namespace:
-   - `kubectl create namespace monitoring`
-3. Install stack:
-   - `helm upgrade --install monitoring prometheus-community/kube-prometheus-stack -n monitoring`
-
 Verify:
 
 - `kubectl get pods -n monitoring`
@@ -296,6 +327,12 @@ Open Prometheus in browser:
 1. Port-forward:
    - `kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090`
 2. Open `http://localhost:9090`
+
+Service names note:
+
+- Monitoring is created by Terraform module `module.monitoring` with Helm release name `monitoring`.
+- Because of that, service names are prefixed with release name (for example `monitoring-grafana`, `monitoring-kube-prometheus-prometheus`).
+- If `release_name` changes in [main.tf](main.tf), update `port-forward` service names accordingly.
 
 ## CI/CD scheme
 
@@ -490,9 +527,21 @@ This setup is **not Free Tier friendly**:
 
 ## Destroy infrastructure
 
-- `terraform destroy`
+Recommended destroy flow:
 
-Before destroy, make sure ECR has no images and the S3 bucket has no objects/versions; otherwise deletion may fail.
+1. Preview:
+   - `terraform plan -destroy`
+2. Destroy:
+   - `terraform destroy`
+
+Important notes before destroy:
+
+- Empty ECR repositories (images/tags), otherwise repository deletion can fail.
+- Ensure S3 backend bucket has no objects/versions if Terraform tries to remove it.
+- If RDS/Aurora has final snapshot enabled, destroy can take longer and may request snapshot-related confirmations.
+- After destroy, verify resources are removed:
+  - `aws eks list-clusters --region us-west-2`
+  - `aws ecr describe-repositories --region us-west-2`
 
 ///////////////////////////////
 kubectl scale deployment example-app-django --replicas=0
