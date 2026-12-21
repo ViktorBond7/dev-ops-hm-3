@@ -283,7 +283,7 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - build image from `Dockerfile`
    - push image to ECR
    - update tag in GitOps `values.yaml`
-   - push commit to `lesson-8-9`
+   - push commit to `final-projecr`
 6. Confirm results:
    - new image tag in ECR
    - new commit in Git repository
@@ -375,7 +375,7 @@ Pipeline flow summary:
    - `kubectl get applications.argoproj.io -n argocd`
 2. Install/update Argo CD Applications chart:
    - `helm upgrade --install argo-cd-apps modules/argo_cd/charts -n argocd -f modules/argo_cd/values.yaml`
-   - make sure `targetRevision` in `modules/argo_cd/values.yaml` is set to `lesson-8-9`
+   - make sure `targetRevision` in `modules/argo_cd/charts/values.yaml` is set to `final-projecr`
 3. Get Argo CD endpoint (in terminal) for browser access:
     - Find the real Argo CD server service name:
        - `kubectl get svc -n argocd`
@@ -543,5 +543,3 @@ Important notes before destroy:
   - `aws eks list-clusters --region us-west-2`
   - `aws ecr describe-repositories --region us-west-2`
 
-///////////////////////////////
-kubectl scale deployment example-app-django --replicas=0
