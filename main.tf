@@ -30,14 +30,14 @@ module "ecr" {
 }
 
 module "eks" {
-  source        = "./modules/eks"           # Шлях до модуля EKS
-  cluster_name  = "eks-cluster-demo"        # Назва кластера
-  subnet_ids    = module.vpc.public_subnets # ID підмереж
-  instance_type = ["m7i-flex.large"]        # Тип інстансів
-  disk_size     = 30                        # Розмір диска нодів у GiB (замість 20)
-  desired_size  = 2                         # Бажана кількість нодів
-  max_size      = 2                         # Максимальна кількість нодів
-  min_size      = 1                         # Мінімальна кількість нодів
+  source        = "./modules/eks"            # Шлях до модуля EKS
+  cluster_name  = "eks-cluster-demo"         # Назва кластера
+  subnet_ids    = module.vpc.private_subnets # ID приватних підмереж
+  instance_type = ["m7i-flex.large"]         # Тип інстансів
+  disk_size     = 30                         # Розмір диска нодів у GiB (замість 20)
+  desired_size  = 2                          # Бажана кількість нодів
+  max_size      = 2                          # Максимальна кількість нодів
+  min_size      = 1                          # Мінімальна кількість нодів
 }
 
 data "aws_eks_cluster" "eks" {
@@ -86,6 +86,8 @@ module "argo_cd" {
   source        = "./modules/argo_cd"
   namespace     = "argocd"
   chart_version = "5.46.4"
+
+  depends_on = [module.eks]
 }
 
 module "monitoring" {

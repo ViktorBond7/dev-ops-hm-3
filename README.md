@@ -100,6 +100,14 @@ flowchart TB
 - AWS CLI configured (`aws configure`)
 - Permissions to create S3, DynamoDB, VPC, ECR, EKS, and IAM resources
 
+## Required Terraform variables
+Before running terraform plan or terraform apply without interactive prompts, provide the required credentials (via TF_VAR_* environment variables, a local terraform.tfvars file, or -var flags):
+
+- jenkins_admin_user — Jenkins admin username
+- jenkins_admin_password — Jenkins admin password (sensitive)
+- github_username — GitHub username used by Jenkins/GitOps automation
+- github_token — GitHub personal access token with repo access (sensitive)
+
 ## Current parameters
 
 - Region: `us-west-2`
@@ -113,8 +121,9 @@ flowchart TB
 - Node instance type: `m7i-flex.large`
 - Node disk size: `30 GiB`
 - Node scaling: `min=1`, `desired=2`, `max=2`
-- DB mode: `use_aurora = true`
-- DB instance class: `db.t3.medium`
+- DB mode: `use_aurora = false` (standard RDS myapp-db)
+- DB instance class: `db.t3.micro`
+- GitOps branch: final-project
 
 ## Helm chart (Django)
 
@@ -252,15 +261,13 @@ Get Secrets Manager ARN after apply:
 
 Use this flow when deploying from scratch:
 
-0. Create Jenkins namespace (required for clean first deployment):
-   - `kubectl create namespace jenkins`
-1. Initialize providers/modules:
+0. Initialize providers/modules:
    - `terraform init`
-2. Validate configuration:
+1. Validate configuration:
    - `terraform validate`
-3. Plan:
+2. Plan:
    - `terraform plan`
-4. Apply:
+3. Apply:
    - `terraform apply`
 
 If this is the first run and EKS data sources fail because the cluster does not exist yet, apply EKS first and then run full apply:
@@ -274,7 +281,8 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - `kubectl get svc -n jenkins`
    - `kubectl get svc jenkins -n jenkins`
    - `kubectl get svc jenkins -n jenkins -o wide`
-   - open the `EXTERNAL-IP`/hostname in a browser.
+   - open access via port-forward: 
+   `kubectl port-forward svc/jenkins -n jenkins 8080:8080` and open http://localhost:8080 in a browser.
 2. Log in to Jenkins (credentials from your Jenkins values/secrets setup).
 3. Open the pipeline job (for example `goit-django-docker`).
 4. Run **Build Now**.
@@ -283,7 +291,7 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - build image from `Dockerfile`
    - push image to ECR
    - update tag in GitOps `values.yaml`
-   - push commit to `final-projecr`
+   - push commit to `final-project`
 6. Confirm results:
    - new image tag in ECR
    - new commit in Git repository
@@ -375,11 +383,11 @@ Pipeline flow summary:
    - `kubectl get applications.argoproj.io -n argocd`
 2. Install/update Argo CD Applications chart:
    - `helm upgrade --install argo-cd-apps modules/argo_cd/charts -n argocd -f modules/argo_cd/values.yaml`
-   - make sure `targetRevision` in `modules/argo_cd/charts/values.yaml` is set to `final-projecr`
+   - make sure `targetRevision` in `modules/argo_cd/charts/values.yaml` is set to `final-project`
 3. Get Argo CD endpoint (in terminal) for browser access:
     - Find the real Argo CD server service name:
        - `kubectl get svc -n argocd`
-       - in many installs it is `argo-cd-argocd-server` (not `argocd-server`)
+       - for the argocd release it is `argocd-server`
     - If Argo CD server service is `LoadBalancer`:
        - `kubectl get svc <argocd-server-service-name> -n argocd`
        - `kubectl get svc <argocd-server-service-name> -n argocd -o wide`

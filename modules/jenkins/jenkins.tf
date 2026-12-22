@@ -16,7 +16,13 @@ resource "kubernetes_storage_class_v1" "ebs_sc" {
   }
 }
 
-resource "kubernetes_service_account" "jenkins_sa" {
+resource "kubernetes_namespace_v1" "jenkins" {
+  metadata {
+    name = "jenkins"
+  }
+}
+
+resource "kubernetes_service_account_v1" "jenkins_sa" {
   metadata {
     name      = "jenkins-sa"
     namespace = "jenkins"
@@ -25,7 +31,7 @@ resource "kubernetes_service_account" "jenkins_sa" {
     }
   }
   depends_on = [
-    helm_release.jenkins
+    kubernetes_namespace_v1.jenkins
   ]
 }
 
@@ -75,7 +81,7 @@ resource "aws_iam_role_policy" "jenkins_ecr_policy" {
   })
 }
 
-resource "kubernetes_secret" "jenkins_secrets" {
+resource "kubernetes_secret_v1" "jenkins_secrets" {
   metadata {
     name      = "jenkins-custom-secrets"
     namespace = "jenkins"
@@ -90,6 +96,10 @@ resource "kubernetes_secret" "jenkins_secrets" {
   }
 
   type = "Opaque"
+
+  depends_on = [
+    kubernetes_namespace_v1.jenkins
+  ]
 }
 
 resource "helm_release" "jenkins" {
@@ -98,13 +108,17 @@ resource "helm_release" "jenkins" {
   repository       = "https://charts.jenkins.io"
   chart            = "jenkins"
   version          = "5.0.16"
-  create_namespace = true
+  create_namespace = false
 
   values = [
     file("${path.module}/values.yaml")
   ]
 
-  depends_on = [kubernetes_secret.jenkins_secrets]
+  depends_on = [
+    kubernetes_namespace_v1.jenkins,
+    kubernetes_secret_v1.jenkins_secrets,
+    kubernetes_service_account_v1.jenkins_sa
+  ]
 }
 
 

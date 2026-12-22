@@ -36,9 +36,7 @@ spec:
               --context "$(pwd)/Django/app" \\
               --dockerfile "$(pwd)/Django/app/Dockerfile" \\
               --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" \\
-              --cache=true \\
-              --insecure \\
-              --skip-tls-verify
+              --cache=true
           '''
         }
       }
