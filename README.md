@@ -263,7 +263,7 @@ Example:
    - `kubectl get svc,hpa,pods`
 3. Get the LoadBalancer address:
    - check `EXTERNAL-IP` in `kubectl get svc`
-   - or `kubectl get svc django-app-django -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'`
+   - or `kubectl get svc example-app-django -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'`
 
 > LoadBalancer provisioning may take a few minutes. Add the actual hostname to `DJANGO_ALLOWED_HOSTS` without `http://` or `https://`.
 
@@ -633,7 +633,7 @@ kubectl get svc -A
 ```bash
 terraform plan -destroy
 terraform destroy
-```+
+```
 
 > **Important:** If `module.s3_backend` is in the same state, do not delete the S3 bucket holding the active state during this destroy. Preserve or separately manage the backend until all other resources and state have been safely handled. Do not disable the S3 backend merely to destroy infrastructure.
 
