@@ -85,3 +85,18 @@ output "db_name" {
   value       = module.rds.db_name
 }
 
+output "eso_role_arn" {
+  value       = module.external_secrets.eso_role_arn
+  description = "ARN IAM-ролі IRSA для External Secrets Operator"
+}
+
+output "django_external_secret_name" {
+  value       = module.external_secrets.external_secret_name
+  description = "Ім'я Kubernetes Secret / ExternalSecret для чарту Django"
+}
+
+output "django_secret_arn" {
+  value       = module.external_secrets.django_secret_arn
+  sensitive   = true
+  description = "ARN секрету DJANGO_SECRET_KEY у AWS Secrets Manager"
+}

@@ -76,7 +76,8 @@ module "jenkins" {
   ecr_registry           = split("/", module.ecr.repository_url)[0]
 
   providers = {
-    helm = helm
+    helm       = helm,
+    kubernetes = kubernetes,
   }
 
   depends_on = [module.eks]
@@ -142,4 +143,21 @@ module "rds" {
     Environment = "dev"
     Project     = "myapp"
   }
+}
+
+module "external_secrets" {
+  source = "./modules/external_secrets"
+
+  cluster_name         = module.eks.eks_cluster_name
+  aws_region           = var.aws_region # або "us-west-2"
+  oidc_provider_arn    = module.eks.oidc_provider_arn
+  db_master_secret_arn = module.rds.db_master_secret_arn
+  django_secret_name   = "myapp/django-secret-key"
+  secret_name          = "django-app-secret"
+  target_namespace     = "default"
+
+  depends_on = [
+    module.eks,
+    module.rds,
+  ]
 }

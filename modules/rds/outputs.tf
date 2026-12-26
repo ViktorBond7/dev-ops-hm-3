@@ -23,3 +23,12 @@ output "db_name" {
   description = "Database name for current deployment mode"
   value       = var.use_aurora ? try(aws_rds_cluster.aurora[0].database_name, var.db_name) : try(aws_db_instance.standard[0].db_name, var.db_name)
 }
+
+output "db_master_secret_arn" {
+  value = coalesce(
+    try(aws_rds_cluster.aurora[0].master_user_secret[0].secret_arn, null),
+    try(aws_db_instance.standard[0].master_user_secret[0].secret_arn, null)
+  )
+  sensitive   = true
+  description = "ARN секрету RDS у AWS Secrets Manager"
+}

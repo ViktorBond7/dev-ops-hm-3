@@ -22,3 +22,8 @@ variable "db_password" {
   nullable  = true
   sensitive = true
 }
+
+variable "aws_region" {
+  type    = string
+  default = "us-west-2"
+}

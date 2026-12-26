@@ -3,7 +3,7 @@
 This project provisions baseline AWS infrastructure with Terraform:
 
 - Terraform remote state backend (S3 + DynamoDB lock)
-- network stack (VPC, public/private subnets, IGW, NAT, route tables)
+- Network stack (VPC, public/private subnets, IGW, NAT, route tables)
 - ECR repository for Docker images
 - EKS cluster + node group for application deployment
 
@@ -19,46 +19,48 @@ This project provisions baseline AWS infrastructure with Terraform:
 - `module.argo_cd` — Argo CD core + applications chart
 - `module.monitoring` — Prometheus + Grafana stack via Helm
 - `module.rds` — database module with Aurora/RDS switch
+- **`module.external_secrets`** — External Secrets Operator, IAM/IRSA, AWS Secrets Manager integration, `ClusterSecretStore` and `ExternalSecret`
 
 ## Architecture scheme
 
 ```mermaid
 flowchart TB
-   DEV[Developer]
-   GIT[(GitHub Repository)]
-   TF[Terraform Root Module]
-
-   subgraph AWS[Amazon Web Services]
-      subgraph NET[VPC]
-         PUB[Public Subnets]
-         PRIV[Private Subnets]
-      end
-
-      ECR[(ECR)]
-      RDS[(RDS/Aurora)]
-
-      subgraph EKS[EKS Cluster]
-         JENKINS[Jenkins]
-         ARGO[Argo CD]
-         APP[Django App]
-         MON[Prometheus + Grafana + metrics-server]
-      end
-   end
-
-   DEV --> GIT
-   DEV --> TF
-   TF --> NET
-   TF --> EKS
-   TF --> ECR
-   TF --> RDS
-
-   GIT --> JENKINS
-   JENKINS --> ECR
-   JENKINS --> GIT
-   ARGO --> GIT
-   ARGO --> APP
-   APP --> RDS
-   MON --> EKS
+ DEV[Developer]
+ GIT[(GitHub Repository)]
+ TF[Terraform Root Module]
+ subgraph AWS[Amazon Web Services]
+  subgraph NET[VPC]
+   PUB[Public Subnets]
+   PRIV[Private Subnets]
+  end
+  ECR[(ECR)]
+  RDS[(RDS/Aurora)]
+  SM[(AWS Secrets Manager)]
+  subgraph EKS[EKS Cluster]
+   JENKINS[Jenkins]
+   ARGO[Argo CD]
+   APP[Django App]
+   MON[Prometheus + Grafana + metrics-server]
+   ESO[External Secrets Operator]
+   KS[(Kubernetes Secret)]
+  end
+ end
+ DEV --> GIT
+ DEV --> TF
+ TF --> NET
+ TF --> EKS
+ TF --> ECR
+ TF --> RDS
+ GIT --> JENKINS
+ JENKINS --> ECR
+ JENKINS --> GIT
+ ARGO --> GIT
+ ARGO --> APP
+ APP --> RDS
+ MON --> EKS
+ SM --> ESO
+ ESO --> KS
+ KS --> APP
 ```
 
 ### Module details
@@ -82,31 +84,38 @@ flowchart TB
   - `aws_eks_node_group`
   - IAM roles and policy attachments for control plane and worker nodes
 - `modules/jenkins`
-   - Jenkins Helm release
-   - JCasC seed job
+  - Jenkins Helm release
+  - JCasC seed job
 - `modules/argo_cd`
-   - Argo CD Helm release
-   - Argo CD applications Helm release
+  - Argo CD Helm release
+  - Argo CD applications Helm release
 - `modules/monitoring`
-   - kube-prometheus-stack Helm release (Prometheus, Grafana, Alertmanager)
+  - kube-prometheus-stack Helm release (Prometheus, Grafana, Alertmanager)
 - `modules/rds`
-   - `use_aurora = true` → Aurora cluster + writer (+ optional readers)
-   - `use_aurora = false` → single `aws_db_instance`
-   - shared `aws_db_subnet_group`, `aws_security_group`, parameter groups
+  - `use_aurora = true` → Aurora cluster + writer (+ optional readers)
+  - `use_aurora = false` → single `aws_db_instance`
+  - shared `aws_db_subnet_group`, `aws_security_group`, parameter groups
+- **`modules/external_secrets`**
+  - ESO Helm release and CRDs
+  - IAM policy and IRSA role for AWS Secrets Manager access
+  - `ClusterSecretStore/aws-secrets-manager`
+  - `ExternalSecret/django-app-secret` in namespace `default`
 
 ## Requirements
 
 - Terraform `>= 1.6`
 - AWS CLI configured (`aws configure`)
-- Permissions to create S3, DynamoDB, VPC, ECR, EKS, and IAM resources
+- `kubectl` and Helm
+- Permissions to create S3, DynamoDB, VPC, ECR, EKS, IAM, RDS and Secrets Manager resources
 
 ## Required Terraform variables
-Before running terraform plan or terraform apply without interactive prompts, provide the required credentials (via TF_VAR_* environment variables, a local terraform.tfvars file, or -var flags):
 
-- jenkins_admin_user — Jenkins admin username
-- jenkins_admin_password — Jenkins admin password (sensitive)
-- github_username — GitHub username used by Jenkins/GitOps automation
-- github_token — GitHub personal access token with repo access (sensitive)
+Before running `terraform plan` or `terraform apply` without interactive prompts, provide the required credentials via `TF_VAR_*`, a local untracked `terraform.tfvars`, or `-var` flags:
+
+- `jenkins_admin_user` — Jenkins admin username
+- `jenkins_admin_password` — Jenkins admin password (sensitive)
+- `github_username` — GitHub username used by Jenkins/GitOps automation
+- `github_token` — GitHub personal access token with repo access (sensitive)
 
 ## Current parameters
 
@@ -121,51 +130,123 @@ Before running terraform plan or terraform apply without interactive prompts, pr
 - Node instance type: `m7i-flex.large`
 - Node disk size: `30 GiB`
 - Node scaling: `min=1`, `desired=2`, `max=2`
-- DB mode: `use_aurora = false` (standard RDS myapp-db)
+- DB mode: `use_aurora = false` (standard RDS `myapp-db`)
 - DB instance class: `db.t3.micro`
-- GitOps branch: final-project
+- GitOps branch: `final-project`
 
 ## Helm chart (Django)
 
-The repository includes [charts/django-app](charts/django-app):
+The repository includes `charts/django-app`:
 
 - `Deployment` (ECR image + `envFrom` with `ConfigMap`)
 - `Service` of type `LoadBalancer`
 - `HPA` (min `2`, max `6`, CPU `70%`)
 - `ConfigMap` for non-sensitive environment variables
-- `Secret` for sensitive values
+- `Secret` for sensitive values (normally synchronized from AWS by ESO)
 
 Basic commands:
 
 1. `helm lint ./charts/django-app`
 2. `helm upgrade --install django-app ./charts/django-app`
 
-Secrets setup (two modes):
+### Secrets setup (recommended AWS mode + two alternatives)
 
-1. Existing Secret mode (`secrets.create: false`)
-    - create secret before Helm deploy:
-       - `kubectl create secret generic django-app-secret --namespace default --from-literal=POSTGRES_PASSWORD='<your_password>' --from-literal=DJANGO_SECRET_KEY='<your_secret_key>'`
-    - keep `secrets.existingSecret: "django-app-secret"` in [charts/django-app/values.yaml](charts/django-app/values.yaml).
+**The current deployment uses `module.external_secrets` with AWS Secrets Manager.** It reads the AWS-managed RDS master password and the Django secret key, then synchronizes `POSTGRES_PASSWORD` and `DJANGO_SECRET_KEY` into the Kubernetes Secret `django-app-secret`. ESO uses IAM Roles for Service Accounts (IRSA), avoiding static AWS credentials in pods.
 
-2. Chart-managed Secret mode (`secrets.create: true`)
-    - pass values on deploy:
-       - `helm upgrade --install my-django ./charts/django-app --set-string secrets.create=true --set-string secrets.POSTGRES_PASSWORD="your_password" --set-string secrets.DJANGO_SECRET_KEY="your_secret_key"`
+**Recommended mode: AWS Secrets Manager + External Secrets Operator**
 
-If you use another secret name (for example `example-app-django-secrets`), set the same value in `secrets.existingSecret`.
+Create the Django key in AWS Secrets Manager using Git Bash:
+
+```bash
+export AWS_REGION="us-west-2"
+export DJANGO_SECRET_NAME="myapp/django-secret-key"
+DJANGO_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
+
+aws secretsmanager create-secret \
+  --name "$DJANGO_SECRET_NAME" \
+  --region "$AWS_REGION" \
+  --secret-string "{\"DJANGO_SECRET_KEY\":\"${DJANGO_KEY}\"}" \
+  --no-cli-pager
+unset DJANGO_KEY
+```
+
+If `myapp/django-secret-key` already exists, **do not run `create-secret` again**. Instead, edit its value in AWS Console → Secrets Manager → `myapp/django-secret-key` → Retrieve secret value → Edit, or run `aws secretsmanager put-secret-value` with the same JSON structure and a newly generated key. Never publish or commit the key. The `DJANGO_SECRET_KEY` JSON field must not be empty.
+
+The RDS password is managed by AWS when `manage_master_user_password = true`. Its secret ARN is available with:
+
+```bash
+terraform output -raw db_master_secret_arn
+```
+
+The ESO Terraform module maps the RDS JSON property `password` to `POSTGRES_PASSWORD`, and the Django JSON property `DJANGO_SECRET_KEY` to `DJANGO_SECRET_KEY`. Both secrets must exist before the full Terraform apply.
+
+Keep these values in `charts/django-app/values.yaml`:
+
+```yaml
+secrets:
+  create: false
+  existingSecret: "django-app-secret"
+```
+
+This tells Helm to use the existing Kubernetes Secret created by ESO instead of creating another Secret. Verify:
+
+```bash
+kubectl get pods -n external-secrets
+kubectl get clustersecretstore
+kubectl get externalsecret -A
+kubectl describe secret django-app-secret -n default
+```
+
+`ClusterSecretStore` should be Ready; `ExternalSecret` should report `SecretSynced`/Ready; both Secret fields should have nonzero byte counts. ESO refreshes the values according to its configured `refreshInterval` (`1h`). To force an earlier refresh:
+
+```bash
+kubectl annotate externalsecret django-app-secret -n default \
+  force-sync="$(date +%s)" --overwrite
+```
+
+If the Deployment consumes secrets through environment variables, restart it after a changed value has synchronized:
+
+```bash
+kubectl rollout restart deployment/example-app-django -n default
+```
+
+**Alternative 1: Existing Secret mode (`secrets.create: false`)**
+
+If not using ESO, create the Kubernetes Secret manually before Helm deployment:
+
+```bash
+kubectl create secret generic django-app-secret --namespace default \
+  --from-literal=POSTGRES_PASSWORD='<your_password>' \
+  --from-literal=DJANGO_SECRET_KEY='<your_secret_key>'
+```
+
+Keep `secrets.existingSecret: "django-app-secret"` in `charts/django-app/values.yaml`.
+
+**Alternative 2: Chart-managed Secret mode (`secrets.create: true`)**
+
+If not using ESO, the chart can create a Secret:
+
+```bash
+helm upgrade --install my-django ./charts/django-app \
+  --set-string secrets.create=true \
+  --set-string secrets.POSTGRES_PASSWORD='<your_password>' \
+  --set-string secrets.DJANGO_SECRET_KEY='<your_secret_key>'
+```
+
+If you use another Secret name (for example `example-app-django-secrets`), set the same value in `secrets.existingSecret` and any Deployment references.
+
+**Do not use multiple methods to manage the same Secret at once.** Manual and Helm CLI secrets may be exposed through shell history or Helm release metadata; prefer AWS Secrets Manager for this project.
 
 ## Push Docker image to ECR
 
 1. Get the ECR repository URL:
    - `terraform output -raw aws_ecr_repository_url`
-
 2. Log in to ECR with AWS CLI:
    - `aws ecr get-login-password --region us-west-2 | docker login --username AWS --password-stdin <ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com`
-
 3. Tag and push the image:
    - `docker tag django-app:latest <ECR_REPOSITORY_URL>:v1`
    - `docker push <ECR_REPOSITORY_URL>:v1`
-
-4. Set Helm values in [charts/django-app/values.yaml](charts/django-app/values.yaml):
+4. Set Helm values in `charts/django-app/values.yaml`:
    - `image.repository`: `<ECR_REPOSITORY_URL>` (without `:tag`)
    - `image.tag`: fixed version tag, e.g. `v1`
 
@@ -178,102 +259,122 @@ Example:
 
 1. Connect `kubectl` to EKS:
    - `aws eks update-kubeconfig --region us-west-2 --name eks-cluster-demo`
-
-2. Check resources (as requested):
+2. Check resources:
    - `kubectl get svc,hpa,pods`
-
-3. Get the `LoadBalancer` address:
+3. Get the LoadBalancer address:
    - check `EXTERNAL-IP` in `kubectl get svc`
-   - or run: `kubectl get svc django-app-django -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'`
+   - or `kubectl get svc django-app-django -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'`
 
-> `LoadBalancer` address provisioning is not instant and may take a few minutes.
+> LoadBalancer provisioning may take a few minutes. Add the actual hostname to `DJANGO_ALLOWED_HOSTS` without `http://` or `https://`.
 
 ## Service exposure mode (LoadBalancer vs ClusterIP)
 
 For cost and security reasons, some services were switched from `LoadBalancer` (AWS ELB) to `ClusterIP`.
 
-What this changes:
-
-- `LoadBalancer` service: has external endpoint (`EXTERNAL-IP`/hostname).
-- `ClusterIP` service: internal-only; access via `kubectl port-forward` or ingress.
+- `LoadBalancer`: external endpoint (`EXTERNAL-IP`/hostname).
+- `ClusterIP`: internal only; use `kubectl port-forward` or ingress.
 
 Quick checks:
 
 - `kubectl get svc -A`
-- if `EXTERNAL-IP` is empty and type is `ClusterIP`, this is expected behavior.
+- If `EXTERNAL-IP` is empty and type is `ClusterIP`, this is expected.
 
-Examples for browser access with `ClusterIP`:
+Examples:
 
 - Jenkins: `kubectl port-forward svc/jenkins -n jenkins 8080:8080`
-- Argo CD: `kubectl port-forward svc/<argocd-server-service-name> -n argocd 8080:443`
-- Django app (if switched to ClusterIP): `kubectl port-forward svc/example-app-django -n default 8000:80`
+- kubectl `port-forward svc/argocd-server 8081:443 -n argocd`
+- Django: `kubectl port-forward svc/example-app-django -n default 8000:80`
 
 ## Important backend note (bootstrap)
+The remote backend is configured in `backend.tf`, while the S3 bucket and DynamoDB lock table are created by this same project. For a new environment:
 
-The remote backend is already configured in [backend.tf](backend.tf), but the S3 bucket and DynamoDB table are created by this same project. This requires a bootstrap flow.
-
-Recommended sequence:
-
-1. Temporarily comment out `terraform { backend "s3" ... }` in [backend.tf](backend.tf), or run `terraform init -backend=false`.
-2. Create backend resources:
-   - `terraform apply -target=module.s3_backend`
-3. Restore backend config in [backend.tf](backend.tf).
-4. Migrate state:
-   - `terraform init -migrate-state`
-5. Continue as usual:
-   - `terraform plan`
-   - `terraform apply`
+1. Temporarily comment out `terraform { backend "s3" ... }` in `backend.tf` (or run `terraform init -reconfigure` after removing stale `.terraform` state if switching backends).
+2. Temporarily comment out `eso_role_arn`, `django_external_secret_name`, and `django_secret_arn` in `outputs.tf` if `module.external_secrets` is not created yet.
+3. Create backend resources: `terraform apply -target=module.s3_backend`.
+4. Restore the `backend "s3"` block in `backend.tf` and migrate state: `terraform init -migrate-state`.
+5. Uncomment the `external_secrets` outputs in `outputs.tf` once `module.external_secrets` is enabled and applied.
+6. Continue with the staged deployment below.
 
 ## Quick start
 
-1. Initialize:
-   - `terraform init`
-2. Format and validate:
-   - `terraform fmt -recursive`
-   - `terraform validate`
-3. Plan:
-   - `terraform plan -out tfplan`
-4. Apply:
-   - `terraform apply tfplan`
+1. Initialize: `terraform init`
+2. Format and validate: `terraform fmt -recursive`, `terraform validate`
+3. Follow **How to apply Terraform** below for the correct order.
 
 ## Hide DB password
 
-Do not hardcode DB password in [main.tf](main.tf).
+Do not hardcode the DB password in `main.tf`.
 
-The RDS module now uses AWS-managed password rotation/storage:
+The RDS module uses AWS-managed password storage:
 
 - `manage_master_user_password = true`
-- password is stored in AWS Secrets Manager
-- Terraform outputs only the secret ARN (sensitive), not plaintext
+- Password is stored in AWS Secrets Manager
+- Terraform outputs the secret ARN (sensitive), not plaintext
 
-Use one of these safe options:
+Options:
 
-1. Recommended: keep managed password mode enabled (no password variable needed).
-2. Optional fallback (manual password mode):
-   - set `manage_master_user_password = false`
-   - pass `TF_VAR_db_password` or local `terraform.tfvars`
+1. Recommended: keep AWS-managed password mode enabled.
+2. Optional fallback: set `manage_master_user_password = false`, then pass `TF_VAR_db_password` or an untracked local `terraform.tfvars` (the password may appear in Terraform state).
 
-Get Secrets Manager ARN after apply:
-
-- `terraform output -raw db_master_secret_arn`
+Get the ARN after apply: `terraform output -raw db_master_secret_arn`.
 
 ## How to apply Terraform
 
-Use this flow when deploying from scratch:
+For a first deployment, the infrastructure must exist before ESO custom resources can be created.
 
-0. Initialize providers/modules:
-   - `terraform init`
-1. Validate configuration:
-   - `terraform validate`
-2. Plan:
-   - `terraform plan`
-3. Apply:
-   - `terraform apply`
+1. Initialize and validate:
 
-If this is the first run and EKS data sources fail because the cluster does not exist yet, apply EKS first and then run full apply:
+```bash
+terraform init
+terraform validate
+```
 
-1. `terraform apply -target=module.eks`
-2. `terraform apply`
+2. Create the VPC, ECR, EKS and RDS first:
+
+```bash
+terraform apply \
+  -target=module.vpc \
+  -target=module.ecr \
+  -target=module.eks \
+  -target=module.rds
+```
+
+3. Connect to EKS and create the Django key in AWS Secrets Manager (see the recommended secrets setup above):
+
+```bash
+aws eks update-kubeconfig --region us-west-2 --name eks-cluster-demo
+```
+
+4. Install the ESO Helm release and CRDs:
+
+```bash
+terraform apply -target='module.external_secrets.helm_release.external_secrets'
+```
+
+5. Check the CRDs:
+
+```bash
+kubectl get crd clustersecretstores.external-secrets.io
+kubectl get crd externalsecrets.external-secrets.io
+kubectl get crd clustersecretstores.external-secrets.io -o jsonpath='{.spec.versions[*].name}'
+```
+
+6. Apply the rest of the configuration:
+
+```bash
+terraform plan
+terraform apply
+```
+
+7. Verify synchronization:
+
+```bash
+kubectl get clustersecretstore
+kubectl get externalsecret -A
+kubectl describe secret django-app-secret -n default
+```
+
+> `-target` is used only to bootstrap dependencies. The final unrestricted `terraform apply` is required. If `kubernetes_manifest` cannot discover a CRD even though `kubectl` sees it, verify the Terraform Kubernetes provider is connected to the correct cluster.
 
 ## How to verify Jenkins job
 
@@ -281,168 +382,137 @@ If this is the first run and EKS data sources fail because the cluster does not 
    - `kubectl get svc -n jenkins`
    - `kubectl get svc jenkins -n jenkins`
    - `kubectl get svc jenkins -n jenkins -o wide`
-   - open access via port-forward: 
-   `kubectl port-forward svc/jenkins -n jenkins 8080:8080` and open http://localhost:8080 in a browser.
-2. Log in to Jenkins (credentials from your Jenkins values/secrets setup).
+   - `kubectl port-forward svc/jenkins -n jenkins 8080:8080`, then open `http://localhost:8080`.
+2. Log in to Jenkins (credentials from Jenkins values/secrets setup).
 3. Open the pipeline job (for example `goit-django-docker`).
 4. Run **Build Now**.
-5. Verify build stages:
-   - checkout source
-   - build image from `Dockerfile`
-   - push image to ECR
-   - update tag in GitOps `values.yaml`
-   - push commit to `final-project`
-6. Confirm results:
-   - new image tag in ECR
-   - new commit in Git repository
+5. Verify checkout, Kaniko build, ECR push, image-tag update in GitOps `values.yaml`, and commit to `final-project`.
+6. Confirm the new image tag in ECR and the Git commit.
 
 ## Monitoring: Prometheus and Grafana
 
-This project can be monitored with `kube-prometheus-stack` (Prometheus Operator, Prometheus, Alertmanager, Grafana).
-`metrics-server` is also deployed via Terraform so HPA can read CPU/memory metrics.
+This project uses `kube-prometheus-stack` (Prometheus Operator, Prometheus, Alertmanager, Grafana). `metrics-server` supplies HPA metrics.
 
-What it gives:
+- Prometheus collects Kubernetes metrics.
+- Grafana provides dashboards.
+- Alertmanager handles alert routing when configured.
 
-- Prometheus collects Kubernetes metrics (nodes, pods, workloads, API server).
-- Grafana provides ready dashboards for cluster health, CPU/memory, and workload behavior.
-- Alertmanager is included for alert routing (optional if you do not configure receivers).
+Install/verify:
 
-Install (Terraform-managed):
+```bash
+terraform apply
+helm list -n monitoring
+kubectl get pods -n monitoring
+kubectl get apiservice v1beta1.metrics.k8s.io
+kubectl top nodes
+```
 
-1. Apply Terraform (creates/updates monitoring release):
-   - `terraform apply`
-2. Verify release:
-   - `helm list -n monitoring`
+Grafana:
 
-Verify:
+```bash
+kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
+```
 
-- `kubectl get pods -n monitoring`
-- `helm list -n monitoring`
-- `kubectl get apiservice v1beta1.metrics.k8s.io`
-- `kubectl top nodes`
+Open `http://localhost:3000`, username `admin`. Retrieve the password locally:
 
-Open Grafana in browser:
+```bash
+kubectl get secret --namespace monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 --decode
+```
 
-1. Port-forward:
-   - `kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80`
-2. Open `http://localhost:3000`
-3. Login:
-   - username: `admin`
-   - password: `kubectl get secret --namespace monitoring monitoring-grafana -o jsonpath="{.data.admin-password}" | base64 --decode`
+Prometheus:
 
-Open Prometheus in browser:
+```bash
+kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090
+```
 
-1. Port-forward:
-   - `kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090`
-2. Open `http://localhost:9090`
-
-Service names note:
-
-- Monitoring is created by Terraform module `module.monitoring` with Helm release name `monitoring`.
-- Because of that, service names are prefixed with release name (for example `monitoring-grafana`, `monitoring-kube-prometheus-prometheus`).
-- If `release_name` changes in [main.tf](main.tf), update `port-forward` service names accordingly.
+Open `http://localhost:9090`. Service names are prefixed by the Terraform-managed Helm release name `monitoring`.
 
 ## CI/CD scheme
 
 ```mermaid
 flowchart LR
-   DEV[Developer]
-   GIT[(Git repository\napp source + Helm values)]
-   JENKINS[Jenkins Pipeline]
-   KANIKO[Kaniko build pod]
-   ECR[(Amazon ECR)]
-   GITOPS[GitOps commit\n(update image tag in values.yaml)]
-   ARGO[Argo CD]
-   EKS[(EKS cluster)]
-   APP[Django Deployment/Service]
-
-   DEV -->|push code| GIT
-   GIT -->|webhook/poll| JENKINS
-   JENKINS -->|run build stage| KANIKO
-   KANIKO -->|build + push image| ECR
-   JENKINS -->|commit new tag| GITOPS
-   GITOPS -->|push to branch| GIT
-   GIT -->|watch targetRevision| ARGO
-   ARGO -->|sync manifests| EKS
-   EKS --> APP
-   APP -->|pull image| ECR
+ DEV[Developer]
+ GIT[(Git repository: app source + Helm values)]
+ JENKINS[Jenkins Pipeline]
+ KANIKO[Kaniko build pod]
+ ECR[(Amazon ECR)]
+ GITOPS[GitOps commit: image tag]
+ ARGO[Argo CD]
+ EKS[(EKS cluster)]
+ APP[Django Deployment/Service]
+ DEV -->|push code| GIT
+ GIT -->|webhook/poll| JENKINS
+ JENKINS -->|run build| KANIKO
+ KANIKO -->|push image| ECR
+ JENKINS -->|update tag| GITOPS
+ GITOPS -->|push| GIT
+ GIT -->|watch targetRevision| ARGO
+ ARGO -->|sync| EKS
+ EKS --> APP
+ APP -->|pull image| ECR
 ```
 
-Pipeline flow summary:
+Pipeline flow:
 
 1. Developer pushes code to Git.
-2. Jenkins runs pipeline and starts Kaniko build.
-3. Kaniko builds image and pushes to ECR.
-4. Jenkins updates image tag in GitOps `values.yaml` and pushes commit.
-5. Argo CD detects Git change and syncs application to EKS.
-6. Kubernetes pulls the new image from ECR and rolls out pods.
+2. Jenkins starts Kaniko build.
+3. Kaniko builds and pushes image to ECR.
+4. Jenkins updates the image tag in GitOps `values.yaml` and commits to `final-project`.
+5. Argo CD detects the Git change and syncs the application to EKS.
+6. Kubernetes pulls the new image and rolls out pods.
 
 ## How to see result in Argo CD
 
-1. Ensure Argo CD `Application` resources exist:
-   - `kubectl get applications.argoproj.io -n argocd`
-2. Install/update Argo CD Applications chart:
+1. `kubectl get applications.argoproj.io -n argocd`
+2. Install/update Argo CD Applications chart if needed:
    - `helm upgrade --install argo-cd-apps modules/argo_cd/charts -n argocd -f modules/argo_cd/values.yaml`
-   - make sure `targetRevision` in `modules/argo_cd/charts/values.yaml` is set to `final-project`
-3. Get Argo CD endpoint (in terminal) for browser access:
-    - Find the real Argo CD server service name:
-       - `kubectl get svc -n argocd`
-       - for the argocd release it is `argocd-server`
-    - If Argo CD server service is `LoadBalancer`:
-       - `kubectl get svc <argocd-server-service-name> -n argocd`
-       - `kubectl get svc <argocd-server-service-name> -n argocd -o wide`
-     - open `EXTERNAL-IP` (or hostname) in browser.
-   - If service is `ClusterIP`:
-       - `kubectl port-forward svc/<argocd-server-service-name> -n argocd 8080:443`
-     - open `https://localhost:8080`
-4. Get Argo CD admin password:
-   - `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 --decode`
-   - username: `admin`
-5. Open Argo CD UI.
-6. Open your application and check:
-   - **Sync Status** = `Synced`
-   - **Health** = `Healthy`
-7. If needed, run manual sync from UI or CLI:
-   - `argocd app sync example-app`
-8. Verify deployed objects in cluster:
-   - `kubectl get deploy,svc,pods -n <app-namespace>`
+   - Ensure `targetRevision` in `modules/argo_cd/charts/values.yaml` is `final-project`.
+3. Find Argo CD service: `kubectl get svc -n argocd`.
+   - If LoadBalancer, open its external hostname.
+   - If ClusterIP, use `kubectl port-forward svc/argocd-server 8081:443 -n argocd`, then open `https://localhost:8081`.
+4. Get admin password locally:
+   - `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 --decode`
+   - Username: `admin`.
+5. Check **Sync Status = Synced** and **Health = Healthy**.
+6. If needed: `argocd app sync example-app`.
+7. Verify: `kubectl get deploy,svc,pods -n <app-namespace>`.
 
 ## RDS module: structure and usage
 
-RDS module files in [modules/rds](modules/rds):
+Files:
 
-- [modules/rds/shared.tf](modules/rds/shared.tf) — shared resources (`aws_db_subnet_group`, `aws_security_group`)
-- [modules/rds/rds.tf](modules/rds/rds.tf) — standard RDS (`aws_db_instance`) and `aws_db_parameter_group`
-- [modules/rds/aurora.tf](modules/rds/aurora.tf) — Aurora cluster, writer, readers, cluster parameter group
-- [modules/rds/variables.tf](modules/rds/variables.tf) — module input variables
-- [modules/rds/outputs.tf](modules/rds/outputs.tf) — module outputs
+- `modules/rds/shared.tf` — subnet group and security group
+- `modules/rds/rds.tf` — standard RDS and parameter group
+- `modules/rds/aurora.tf` — Aurora cluster, writer, readers, parameter group
+- `modules/rds/variables.tf` — inputs
+- `modules/rds/outputs.tf` — outputs
 
-Example module usage:
+Example:
 
 ```hcl
 module "rds" {
   source = "./modules/rds"
 
-  name                  = "myapp-db"
-  use_aurora            = false
-  instance_class        = "db.t3.micro"
-  engine                = "postgres"
-  engine_version        = "17.7"
-  multi_az              = false
+  name = "myapp-db"
+  use_aurora = false
+  instance_class = "db.t3.micro"
+  engine = "postgres"
+  engine_version = "17.7"
+  multi_az = false
 
-  db_name               = "myapp"
-  username              = "postgres"
+  db_name = "myapp"
+  username = "postgres"
   manage_master_user_password = true
 
-  subnet_private_ids    = module.vpc.private_subnets
-  subnet_public_ids     = module.vpc.public_subnets
-  publicly_accessible   = true
-  vpc_id                = module.vpc.vpc_id
+  subnet_private_ids = module.vpc.private_subnets
+  subnet_public_ids = module.vpc.public_subnets
+  publicly_accessible = true
+  vpc_id = module.vpc.vpc_id
 
   parameters = {
     max_connections = "200"
-    log_statement   = "ddl"
-    work_mem        = "4096"
+    log_statement = "ddl"
+    work_mem = "4096"
   }
 }
 ```
@@ -450,48 +520,33 @@ module "rds" {
 ### RDS module variables
 
 - `name` — DB resource base name.
-- `use_aurora` — switch mode:
-  - `true` → Aurora cluster.
-  - `false` → single `aws_db_instance`.
-- `engine` — engine for standard RDS (for example `postgres`).
-- `engine_version` — engine version for standard RDS.
-- `engine_cluster` — engine for Aurora cluster (for example `aurora-postgresql`).
-- `engine_version_cluster` — engine version for Aurora cluster.
-- `instance_class` — instance class for DB compute (for example `db.t3.micro`).
-- `allocated_storage` — storage size (GiB), for standard RDS.
-- `aurora_instance_count` — total Aurora instances count (writer + readers), minimum 1.
-- `db_name` — database name.
-- `username` — master username.
-- `password` — optional manual password (used only when `manage_master_user_password = false`).
-- `manage_master_user_password` — when `true`, AWS stores password in Secrets Manager.
-- `subnet_private_ids` — private subnet IDs list.
-- `subnet_public_ids` — public subnet IDs list.
-- `publicly_accessible` — choose subnet group source and public exposure.
-- `vpc_id` — VPC ID for security group.
-- `multi_az` — Multi-AZ for standard RDS mode.
-- `backup_retention_period` — backup retention days.
-- `parameters` — DB parameter map (for parameter groups).
-- `parameter_group_family_rds` — family for `aws_db_parameter_group`.
-- `parameter_group_family_aurora` — family for `aws_rds_cluster_parameter_group`.
-- `tags` — common tags map.
+- `use_aurora` — `true` for Aurora, `false` for standard RDS.
+- `engine`, `engine_version` — standard RDS engine and version.
+- `engine_cluster`, `engine_version_cluster` — Aurora engine and version.
+- `instance_class` — compute size.
+- `allocated_storage` — standard RDS storage (GiB).
+- `aurora_instance_count` — writer + readers, minimum 1.
+- `db_name`, `username` — database name and master username.
+- `password` — optional manual password.
+- `manage_master_user_password` — AWS-managed password toggle.
+- `subnet_private_ids`, `subnet_public_ids` — subnet lists.
+- `publicly_accessible` — subnet group/public exposure.
+- `vpc_id` — VPC for security group.
+- `multi_az` — standard RDS Multi-AZ.
+- `backup_retention_period` — backup days.
+- `parameters` — parameter map.
+- `parameter_group_family_rds`, `parameter_group_family_aurora` — parameter families.
+- `tags` — common tags.
 
 ### How to change DB type, engine, instance class
 
-Edit `module "rds"` in [main.tf](main.tf#L90-L131):
+Edit `module "rds"` in `main.tf`:
 
-1. Change DB type:
-   - set `use_aurora = true` for Aurora
-   - set `use_aurora = false` for standard RDS
-2. Change engine/version:
-   - standard RDS: update `engine` + `engine_version`
-   - Aurora: update `engine_cluster` + `engine_version_cluster`
-3. Change instance size:
-   - set `instance_class` (for example `db.t3.micro` → `db.t3.small`)
-4. Change HA mode (standard RDS):
-   - set `multi_az = true/false`
-5. Apply changes:
-   - `terraform plan`
-   - `terraform apply`
+1. Change `use_aurora` to select Aurora or standard RDS.
+2. Update `engine`/`engine_version` or `engine_cluster`/`engine_version_cluster`.
+3. Update `instance_class` (e.g. `db.t3.micro` → `db.t3.small`).
+4. Set `multi_az = true/false` for standard RDS.
+5. Review `terraform plan`, then run `terraform apply`.
 
 ## Outputs
 
@@ -508,6 +563,11 @@ Edit `module "rds"` in [main.tf](main.tf#L90-L131):
 - `monitoring_namespace`
 - `db_endpoint`
 - `db_master_secret_arn` (sensitive)
+- `db_port`
+- `db_name`
+- `eso_role_arn` (sensitive)
+- `django_external_secret_name`
+- `django_secret_arn` (sensitive)
 
 ## Free Tier note
 
@@ -515,39 +575,75 @@ This setup is **not Free Tier friendly**:
 
 - EKS control plane is billed hourly.
 - NAT Gateway is billed hourly + data processing.
-- On small Free Tier instances (`t2.micro`/`t3.micro`), after system pods (`kube-system`) are scheduled, there is usually not enough capacity to run `2` Django replicas reliably.
-- Even if worker nodes may qualify for Free Tier in some cases, the full stack (EKS + NAT + LB) is not free.
+- Small `t2.micro`/`t3.micro` nodes may not support two Django replicas after system pods are scheduled.
+- The full stack (EKS + NAT + LoadBalancer) is not free.
 
 ## Project structure
 
-- [main.tf](main.tf) — provider and module calls
-- [backend.tf](backend.tf) — S3 remote backend
-- [outputs.tf](outputs.tf) — root outputs
-- [modules/s3-backend](modules/s3-backend) — backend resources
-- [modules/vpc](modules/vpc) — networking
-- [modules/ecr](modules/ecr) — ECR
-- [modules/eks](modules/eks) — EKS
-- [modules/jenkins](modules/jenkins) — Jenkins via Helm
-- [modules/argo_cd](modules/argo_cd) — Argo CD + Argo CD applications chart
-- [modules/monitoring](modules/monitoring) — Prometheus + Grafana via kube-prometheus-stack
-- [modules/rds](modules/rds) — Aurora/RDS switchable database module
-- [charts/django-app](charts/django-app) — Django Helm chart
+- `main.tf` — provider and module calls
+- `backend.tf` — S3 remote backend
+- `outputs.tf` — root outputs
+- `modules/s3-backend` — backend resources
+- `modules/vpc` — networking
+- `modules/ecr` — ECR
+- `modules/eks` — EKS
+- `modules/jenkins` — Jenkins via Helm
+- `modules/argo_cd` — Argo CD and applications chart
+- `modules/monitoring` — Prometheus and Grafana
+- `modules/rds` — Aurora/RDS database module
+- `modules/external_secrets` — External Secrets Operator + AWS Secrets Manager integration
+- `charts/django-app` — Django Helm chart
 
 ## Destroy infrastructure
 
-Recommended destroy flow:
+**Order matters.** Keep the S3 backend available while Terraform uses its state. Keep ESO and its CRDs available until its custom resources have been removed.
 
-1. Preview:
-   - `terraform plan -destroy`
-2. Destroy:
-   - `terraform destroy`
+1. If state is already in S3 and the bucket still exists, **leave `backend "s3"` enabled in `backend.tf`** and reconnect:
 
-Important notes before destroy:
+```bash
+terraform init -reconfigure
+```
 
-- Empty ECR repositories (images/tags), otherwise repository deletion can fail.
-- Ensure S3 backend bucket has no objects/versions if Terraform tries to remove it.
-- If RDS/Aurora has final snapshot enabled, destroy can take longer and may request snapshot-related confirmations.
-- After destroy, verify resources are removed:
-  - `aws eks list-clusters --region us-west-2`
-  - `aws ecr describe-repositories --region us-west-2`
+2. Review planned deletion and back up any needed database data:
 
+```bash
+terraform plan -destroy
+helm list -A
+kubectl get svc -A
+```
+
+3. Remove Terraform-managed **Helm releases other than External Secrets Operator** first: Jenkins, Argo CD applications/core, and monitoring. Prefer removing/disabling the corresponding module configuration and running `terraform apply` so Terraform state stays consistent. Remove Argo CD applications before the Argo CD controller. **Do not uninstall `module.external_secrets.helm_release.external_secrets` yet.**
+  ```bash
+  terraform destroy \
+    -target=module.jenkins.helm_release.jenkins \
+    -target=module.argo_cd.helm_release.argo_apps \
+    -target=module.argo_cd.helm_release.argo_cd \
+    -target=module.monitoring
+```
+4. Remove the Django application and its **LoadBalancer Service** through the Helm/Argo CD owner. Confirm that Kubernetes Services and the AWS load balancer have been deleted before removing EKS or the VPC:
+
+```bash
+kubectl get svc -A
+```
+
+5. Remove `ExternalSecret` and `ClusterSecretStore` **while ESO and the CRDs still exist**, preferably via Terraform configuration changes followed by `terraform apply`. Then remove the ESO module/Helm release through Terraform. Inspect the plan to avoid deleting CRDs before the custom resources.
+
+6. Destroy remaining resources:
+
+```bash
+terraform plan -destroy
+terraform destroy
+```+
+
+> **Important:** If `module.s3_backend` is in the same state, do not delete the S3 bucket holding the active state during this destroy. Preserve or separately manage the backend until all other resources and state have been safely handled. Do not disable the S3 backend merely to destroy infrastructure.
+
+Additional notes:
+
+- Empty ECR repositories if images prevent deletion.
+- RDS/Aurora final snapshots may take longer.
+- Verify remaining resources:
+
+```bash
+aws eks list-clusters --region us-west-2
+aws ecr describe-repositories --region us-west-2
+```

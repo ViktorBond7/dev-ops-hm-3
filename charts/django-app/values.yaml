@@ -25,7 +25,7 @@ config:
   POSTGRES_PORT: "5432"
   PGSSLMODE: "require"
   DJANGO_DEBUG: "False"
-  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,django, ab7f1597bb13841eca9153a457d35a1b-2144085218.us-west-2.elb.amazonaws.com
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,django, a00f845849bec4fd89654a0c16b23622-383756770.us-west-2.elb.amazonaws.com
 
 secrets:
   create: false
